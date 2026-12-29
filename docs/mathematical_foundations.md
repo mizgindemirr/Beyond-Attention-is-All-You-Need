@@ -10,6 +10,8 @@ arithmetic cost and memory requirement.
 | $T$, $S$ | query and key/value sequence length |
 | $d_k$, $d_v$ | key and value dimension |
 | $d_q$, $d_s$ | feature dimension of the query sequence and of the source sequence |
+| $h$ | number of heads; $d_k$ and $d_v$ are dimensions per head |
+| $d_o$ | output dimension of $W_O$, equal to $d_q$ by default |
 | $B$ | product of all leading batch dimensions (1 without a batch) |
 
 Sequences are stored as rows. Shapes omit the leading batch dimensions, which every
@@ -27,6 +29,7 @@ therefore twice the bytes per element.
 | `scaled_dot_product_attention` | $(T, d_k), (S, d_k), (S, d_v)$ | $(T, d_v)$, $(T, S)$ | $O(B T S (d_k + d_v))$ | $O(B T S + B T d_v)$ |
 | `SelfAttention` | $(T, d_q)$ | $(T, d_v)$, $(T, T)$ | $O(B T d_q (d_k + d_v) + B T^2 (d_k + d_v))$ | $O(B T^2 + B T (d_k + d_v))$ |
 | `CrossAttention` | $(T, d_q), (S, d_s)$ | $(T, d_v)$, $(T, S)$ | $O(B T d_q d_k + B S d_s (d_k + d_v) + B T S (d_k + d_v))$ | $O(B T S + B (T + S)(d_k + d_v))$ |
+| `MultiHeadAttention` | $(T, d_q), (S, d_s)$ | $(T, d_o)$, $(h, T, S)$ | $O(B h (T d_q d_k + S d_s (d_k + d_v) + T S (d_k + d_v) + T d_v d_o))$ | $O(B h (T S + (T + S)(d_k + d_v)) + B T d_o)$ |
 | `causal_mask` | $T$ | $(T, T)$ | $O(T^2)$ | $O(T^2)$ |
 | `padding_mask` | $(B)$ | $(B, S)$ | $O(B S)$ | $O(B S)$ |
 | `combine_masks` | broadcastable masks | broadcast shape | $O(B T S)$ per mask | $O(B T S)$ |
@@ -74,8 +77,34 @@ combination of the rows of $V$.
   and $d_q \neq d_s$.
 * **Causal attention** is self-attention with the support restricted to $s \le t$.
 
-The layers are single-head and have no output projection; $W_O$ is part of multi-head
-attention.
+`SelfAttention` and `CrossAttention` are single-head and have no output projection; $W_O$ is
+part of multi-head attention.
+
+## Multi-head attention
+
+$$
+\mathrm{MultiHead}(X, Y) = [H_1; \ldots; H_h] \, W_O, \qquad
+H_i = \mathrm{Attention}(X W_Q^{(i)}, Y W_K^{(i)}, Y W_V^{(i)}),
+$$
+
+with $W_Q^{(i)} \in \mathbb{R}^{d_q \times d_k}$, $W_K^{(i)} \in \mathbb{R}^{d_s \times d_k}$,
+$W_V^{(i)} \in \mathbb{R}^{d_s \times d_v}$ and $W_O \in \mathbb{R}^{h d_v \times d_o}$.
+
+The matrices of all heads are stored side by side, for example
+$W_Q = [W_Q^{(1)}, \ldots, W_Q^{(h)}] \in \mathbb{R}^{d_q \times h d_k}$. One product $X W_Q$
+of shape $(T, h d_k)$ is reshaped to $(h, T, d_k)$, and the head axis is treated as a further
+batch dimension of scaled dot-product attention. This is algebraically identical to evaluating
+the heads separately.
+
+* Scores are divided by the square root of the dimension *per head*, $\sqrt{d_k}$.
+* By default $d_k = d_v = d_q / h$, as in the original architecture. The attention and
+  projection cost is then, up to $W_O$, that of a single head with full dimension; the memory
+  for the weights grows by the factor $h$.
+* Masks have no head axis and apply to all heads. The weights are returned per head and are
+  not averaged.
+* If no key is admissible for a query, all heads are zero and the output is $W_O$ applied to
+  zero, that is, zero, or the bias of the output projection if one is used.
+* Glorot limits are computed from the joint matrices, with fan-out $h d_k$ or $h d_v$.
 
 ## Masks
 
@@ -94,7 +123,7 @@ for their `key_padding_mask` argument; users of the functional interface call
 `expand_key_padding_mask`. Padding removes positions as keys only. Outputs at padded query
 positions are still computed and should be ignored downstream.
 
-If no key is admissible for a query, its weights and its output are zero.
+If no key is admissible for a query, its weights and its attention output are zero.
 
 ## Why the scores are divided by $\sqrt{d_k}$
 

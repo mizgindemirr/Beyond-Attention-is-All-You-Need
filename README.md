@@ -6,7 +6,7 @@ A reference implementation of attention mechanisms in Python and NumPy. It aims 
 mathematical correctness, defined numerical behaviour and reproducible validation rather than
 speed. No deep-learning framework is required; PyTorch is used only by optional tests.
 
-The project covers single-head attention in the forward direction.
+The project covers single-head and multi-head attention in the forward direction.
 
 ## Implemented Attention Mechanisms
 
@@ -18,6 +18,7 @@ The project covers single-head attention in the forward direction.
 | Self-attention | `SelfAttention` |
 | Causal attention | `SelfAttention(..., causal=True)`, `causal_mask` |
 | Cross-attention | `CrossAttention` |
+| Multi-head self-, causal and cross-attention | `MultiHeadAttention` |
 | Padding and combined masks | `padding_mask`, `expand_key_padding_mask`, `combine_masks` |
 
 ## Mathematical Formulation
@@ -26,9 +27,16 @@ $$
 \mathrm{Attention}(Q, K, V) = \mathrm{softmax}\!\left(\frac{Q K^\top}{\sqrt{d_k}}\right) V
 $$
 
-with $Q = X W_Q$, $K = Y W_K$, $V = Y W_V$, and $Y = X$ for self-attention. For query length
-$T$ and key length $S$, attention takes $O(TS(d_k + d_v))$ time and $O(TS)$ memory per
-sequence. Shapes, cost and memory of every operation are listed in
+with $Q = X W_Q$, $K = Y W_K$, $V = Y W_V$, and $Y = X$ for self-attention. Multi-head
+attention evaluates $h$ such heads with separate projections and combines them linearly:
+
+$$
+\mathrm{MultiHead}(X, Y) = [H_1; \ldots; H_h] \, W_O, \qquad
+H_i = \mathrm{Attention}(X W_Q^{(i)}, Y W_K^{(i)}, Y W_V^{(i)})
+$$
+
+For query length $T$ and key length $S$, one head takes $O(TS(d_k + d_v))$ time and $O(TS)$
+memory per sequence. Shapes, cost and memory of every operation are listed in
 [docs/mathematical_foundations.md](docs/mathematical_foundations.md).
 
 Masks are boolean. `True` means that the query **may** attend to the key. Masks are combined by
@@ -48,7 +56,12 @@ python -m pip install -e ".[reference]" # with pytest and PyTorch
 
 ```python
 import numpy as np
-from attention import SelfAttention, padding_mask, scaled_dot_product_attention
+from attention import (
+    MultiHeadAttention,
+    SelfAttention,
+    padding_mask,
+    scaled_dot_product_attention,
+)
 
 rng = np.random.default_rng(0)
 
@@ -60,6 +73,12 @@ output, weights = scaled_dot_product_attention(query, key, value)  # (5, 4), (5,
 layer = SelfAttention.initialize(d_model=16, d_k=8, d_v=8, rng=rng, causal=True)
 x = rng.normal(size=(2, 6, 16)).astype(np.float32)
 output, weights = layer(x, key_padding_mask=padding_mask([6, 4]))  # (2, 6, 8), (2, 6, 6)
+
+# Multi-head attention; d_k = d_v = d_model / num_heads unless given
+layer = MultiHeadAttention.initialize(d_model=16, num_heads=4, rng=rng)
+output, weights = layer(x)  # self-attention: (2, 6, 16), (2, 4, 6, 6)
+source = rng.normal(size=(2, 9, 16)).astype(np.float32)
+output, weights = layer(x, source)  # cross-attention: (2, 6, 16), (2, 4, 6, 9)
 ```
 
 A complete script is in [examples/basic_attention.py](examples/basic_attention.py).
@@ -97,6 +116,10 @@ Largest absolute differences from PyTorch 2.16.0 on CPU:
 | Unscaled attention | 3.3e-06 | 8.5e-15 |
 | Causal self-attention with padding | 4.8e-07 | 6.7e-16 |
 | Cross-attention | 2.4e-07 | 6.7e-16 |
+| Multi-head causal self-attention with padding | 7.2e-07 | 2.0e-15 |
+| Multi-head cross-attention | 9.5e-07 | 2.7e-15 |
+
+The multi-head rows compare against `torch.nn.MultiheadAttention` with identical parameters.
 
 ## Experimental Analysis
 

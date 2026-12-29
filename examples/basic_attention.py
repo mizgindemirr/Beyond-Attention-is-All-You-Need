@@ -7,6 +7,7 @@ import numpy as np
 
 from attention import (
     CrossAttention,
+    MultiHeadAttention,
     SelfAttention,
     padding_mask,
     scaled_dot_product_attention,
@@ -14,7 +15,7 @@ from attention import (
 
 
 def main() -> None:
-    """Run functional, causal self- and cross-attention on small inputs."""
+    """Run functional, self-, cross- and multi-head attention on small inputs."""
     np.set_printoptions(precision=3, suppress=True)
     rng = np.random.default_rng(0)
 
@@ -37,6 +38,10 @@ def main() -> None:
     cross_attention = CrossAttention.initialize(d_model, 12, 8, 8, rng)
     output, weights = cross_attention(x, source)
     print("\nCross-attention: output", output.shape, "weights", weights.shape)
+
+    multi_head = MultiHeadAttention.initialize(d_model, 4, rng, causal=True)
+    output, weights = multi_head(x, key_padding_mask=valid)
+    print("\nMulti-head attention: output", output.shape, "weights", weights.shape)
 
 
 if __name__ == "__main__":

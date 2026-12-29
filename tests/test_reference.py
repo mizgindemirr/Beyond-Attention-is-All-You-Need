@@ -22,8 +22,15 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from attention import CrossAttention, SelfAttention, causal_mask, padding_mask  # noqa: E402
-from attention import scaled_dot_product_attention, softmax  # noqa: E402
+from attention import (  # noqa: E402
+    CrossAttention,
+    MultiHeadAttention,
+    SelfAttention,
+    causal_mask,
+    padding_mask,
+    scaled_dot_product_attention,
+    softmax,
+)
 
 RTOL_FACTOR = 64
 ATOL_FACTOR = 8
@@ -133,3 +140,85 @@ def test_cross_attention(dtype):
         ts @ torch.from_numpy(w.value.weight),
     )
     assert_close("cross-attention", layer(x, source).output, reference)
+
+
+def torch_multi_head(layer):
+    """Build ``torch.nn.MultiheadAttention`` with the parameters of ``layer``."""
+    p, out = layer.projection, layer.output_projection
+    module = torch.nn.MultiheadAttention(
+        p.query.d_in,
+        layer.num_heads,
+        kdim=p.key.d_in,
+        vdim=p.value.d_in,
+        batch_first=True,
+        dtype=torch.from_numpy(out.weight).dtype,
+    )
+    # PyTorch maps column vectors, hence the transposes.
+    q, k, v = (torch.from_numpy(m.weight.T.copy()) for m in (p.query, p.key, p.value))
+    state = {
+        "in_proj_bias": torch.from_numpy(
+            np.concatenate([m.bias for m in (p.query, p.key, p.value)])
+        ),
+        "out_proj.weight": torch.from_numpy(out.weight.T.copy()),
+        "out_proj.bias": torch.from_numpy(out.bias),
+    }
+    if p.key.d_in == p.query.d_in:
+        state["in_proj_weight"] = torch.cat([q, k, v])
+    else:
+        state |= {"q_proj_weight": q, "k_proj_weight": k, "v_proj_weight": v}
+    module.load_state_dict(state, strict=True)
+    return module
+
+
+def with_random_biases(layer, rng):
+    """Return ``layer`` with its zero biases replaced by random ones."""
+    p = layer.projection
+    parts = [
+        type(m)(m.weight, rng.normal(size=m.d_out).astype(m.weight.dtype))
+        for m in (p.query, p.key, p.value, layer.output_projection)
+    ]
+    return type(layer)(type(p)(*parts[:3]), parts[3], layer.num_heads, layer.causal)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("num_heads", [1, 4, 8])
+def test_multi_head_causal_self_attention_with_padding(dtype, num_heads):
+    rng = np.random.default_rng(8)
+    layer = with_random_biases(
+        MultiHeadAttention.initialize(
+            32, num_heads, rng, causal=True, bias=True, dtype=dtype
+        ),
+        rng,
+    )
+    (x,) = random_arrays(9, dtype, (3, 10, 32))
+    valid = padding_mask([10, 6, 1])
+    tx = torch.from_numpy(x)
+    with torch.no_grad():  # PyTorch masks mark excluded positions, hence the inversion
+        output, weights = torch_multi_head(layer)(
+            tx,
+            tx,
+            tx,
+            key_padding_mask=torch.from_numpy(~valid),
+            attn_mask=torch.from_numpy(~causal_mask(10)),
+            average_attn_weights=False,
+        )
+    result = layer(x, key_padding_mask=valid)
+    assert_close(f"multi-head self-attention(h={num_heads})", result.output, output)
+    assert_close(f"multi-head self-attention weights(h={num_heads})", result.weights, weights)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_multi_head_cross_attention(dtype):
+    rng = np.random.default_rng(10)
+    layer = with_random_biases(
+        MultiHeadAttention.initialize(32, 4, rng, d_source=20, bias=True, dtype=dtype), rng
+    )
+    x, source = random_arrays(11, dtype, (3, 10, 32), (3, 13, 20))
+    ts = torch.from_numpy(source)
+    with torch.no_grad():
+        output, weights = torch_multi_head(layer)(
+            torch.from_numpy(x), ts, ts, average_attn_weights=False
+        )
+    result = layer(x, source)
+    assert_close("multi-head cross-attention", result.output, output)
+    assert_close("multi-head cross-attention weights", result.weights, weights)

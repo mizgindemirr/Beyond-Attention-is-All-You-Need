@@ -14,7 +14,8 @@
   float16 maximum of 65504.
 * For float16, the attention output is computed from the unrounded float32 weights.
 * Layers round after each stage: projected float16 queries, keys and values are rounded to
-  float16 before attention.
+  float16 before attention. `MultiHeadAttention` additionally rounds the concatenated heads and
+  the result of the output projection.
 * Weights are sampled in float64 and rounded to the requested dtype.
 
 ## Softmax
@@ -34,7 +35,7 @@ Subtracting the maximum over the unmasked entries removes both failures:
 
 | Situation | Behaviour |
 |---|---|
-| All keys masked, or $S = 0$ | zero weights and zero output |
+| All keys masked, or $S = 0$ | zero weights and zero attention output; a multi-head layer with an output bias returns that bias |
 | NaN or infinity in `query`, `key`, `value` or a projection input | `ValueError`, even at masked positions |
 | NaN or $+\infty$ among unmasked `softmax` logits | `ValueError` |
 | Masked `softmax` logits | ignored, any value is allowed |

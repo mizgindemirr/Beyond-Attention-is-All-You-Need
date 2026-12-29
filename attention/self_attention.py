@@ -20,7 +20,7 @@ class SelfAttention:
               = \mathrm{Attention}(X W_Q, X W_K, X W_V)
 
     There is no output projection: in the original architecture ``W_O`` belongs to
-    multi-head attention, which this package does not implement yet.
+    multi-head attention, see :class:`~attention.multi_head.MultiHeadAttention`.
 
     Attributes
     ----------

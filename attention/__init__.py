@@ -1,4 +1,4 @@
-"""Reference NumPy implementation of single-head attention mechanisms."""
+"""Reference NumPy implementation of attention mechanisms."""
 
 from attention.cross_attention import CrossAttention
 from attention.functional import (
@@ -13,6 +13,7 @@ from attention.masking import (
     expand_key_padding_mask,
     padding_mask,
 )
+from attention.multi_head import MultiHeadAttention
 from attention.projections import LinearProjection, QKVProjection
 from attention.self_attention import SelfAttention
 
@@ -22,6 +23,7 @@ __all__ = [
     "AttentionResult",
     "CrossAttention",
     "LinearProjection",
+    "MultiHeadAttention",
     "QKVProjection",
     "SelfAttention",
     "causal_mask",
