@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "attention-from-scratch"
+description = "Reference NumPy implementation of attention mechanisms with numerical validation"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["numpy>=1.26"]
+dynamic = ["version"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+reference = ["pytest>=8", "torch>=2.1"]
+
+[tool.setuptools]
+packages = ["attention"]
+
+[tool.setuptools.package-data]
+attention = ["py.typed"]
+
+[tool.setuptools.dynamic]
+version = { attr = "attention.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+# A leaked NumPy RuntimeWarning is an unhandled numerical event, hence a failure.
+filterwarnings = ["error"]

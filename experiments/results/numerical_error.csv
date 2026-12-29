@@ -1,0 +1,13 @@
+dtype,variant,quantity,max_abs_error,in_eps
+float16,scaled,output,2.899e-04,0.297
+float16,scaled,weights,1.650e-04,0.169
+float32,scaled,output,1.274e-07,1.069
+float32,scaled,weights,8.042e-08,0.675
+float64,scaled,output,1.338e-16,0.603
+float64,scaled,weights,4.636e-17,0.209
+float16,unscaled,output,4.520e-04,0.463
+float16,unscaled,weights,2.432e-04,0.249
+float32,unscaled,output,5.375e-07,4.509
+float32,unscaled,weights,3.256e-07,2.731
+float64,unscaled,output,7.223e-16,3.253
+float64,unscaled,weights,2.430e-16,1.094
