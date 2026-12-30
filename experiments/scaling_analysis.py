@@ -40,6 +40,7 @@ from pathlib import Path
 import numpy as np
 
 from attention import dot_product_scores, scaled_dot_product_attention, softmax
+from attention.analysis import softmax_jacobian_norm
 
 KEY_DIMENSIONS = (16, 32, 64, 128, 256, 512, 1024)
 VARIANTS = ("scaled", "unscaled")
@@ -58,22 +59,6 @@ REFERENCE_ROWS = 50_000
 def entropy(p: np.ndarray) -> np.ndarray:
     """Return the Shannon entropy in nats along the last axis, with 0 log 0 = 0."""
     return -np.sum(p * np.log(np.where(p > 0, p, 1.0)), axis=-1)
-
-
-def softmax_jacobian_norm(p: np.ndarray) -> np.ndarray:
-    r"""Return :math:`\|\mathrm{diag}(p) - p p^\top\|_F` along the last axis.
-
-    The squared norm is ``sum_i p_i^2 (1 - p_i)^2 + sum_i p_i^2 (sum_{j != i} p_j^2)``.
-    For the largest probability both differences are evaluated as sums over the other
-    entries, which avoids cancellation when ``p`` is nearly one-hot.
-    """
-    p = -np.sort(-p, axis=-1)
-    complement = 1.0 - p
-    complement[..., 0] = p[..., 1:].sum(axis=-1)
-    squares = p**2
-    other_squares = squares.sum(axis=-1, keepdims=True) - squares
-    other_squares[..., 0] = squares[..., 1:].sum(axis=-1)
-    return np.sqrt(np.sum(squares * (complement**2 + other_squares), axis=-1))
 
 
 def weight_metrics(weights: np.ndarray) -> dict[str, float]:
