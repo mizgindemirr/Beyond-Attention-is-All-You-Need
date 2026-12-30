@@ -1,0 +1,2 @@
+# Results are compared byte by byte, so no checkout may change line endings.
+* text=auto eol=lf
