@@ -48,9 +48,16 @@ from pathlib import Path
 
 import numpy as np
 
-from attention import GroupedQueryAttention, MultiHeadAttention, SlidingWindowAttention
+from attention import (
+    BlockwiseAttention,
+    GroupedQueryAttention,
+    MultiHeadAttention,
+    SlidingWindowAttention,
+)
 from attention.backward import (
     LayerGradients,
+    blockwise_layer_backward,
+    blockwise_layer_forward,
     grouped_query_attention_backward,
     grouped_query_attention_forward,
     multi_head_attention_backward,
@@ -70,6 +77,7 @@ from experiments.scaling_analysis import write_csv
 KEYS, VALUES, PAIRS = 16, 8, 8
 D_MODEL = KEYS + VALUES
 HEADS, D_HEAD, WINDOW = 4, 8, 5
+BLOCKWISE, BLOCK = "blockwise ", 4  # name prefix and block size, see blockwise_learning.py
 TRAIN, VALIDATION = 8192, 2048
 STEPS, BATCH, LEARNING_RATE, EVALUATE_EVERY = 3000, 64, 1.0, 100
 SEEDS = (0, 1, 2, 3, 4)
@@ -139,7 +147,14 @@ def split(rng: np.random.Generator) -> tuple[Dataset, Dataset]:
 
 
 def build_model(name: str, rng: np.random.Generator) -> tuple[Layer, Callable, Callable]:
-    """Return ``(layer, forward, backward)``."""
+    """Return ``(layer, forward, backward)``.
+
+    ``"blockwise " + name`` draws the same weights and evaluates the model blockwise.
+    """
+    if name.startswith(BLOCKWISE):
+        inner, _, _ = build_model(name.removeprefix(BLOCKWISE), rng)
+        layer = BlockwiseAttention(inner, BLOCK, BLOCK)
+        return layer, blockwise_layer_forward, blockwise_layer_backward
     options = {"d_k": D_HEAD, "d_v": D_HEAD, "causal": True, "dtype": np.float64}
     if name in ("grouped-query", "multi-query"):
         groups = 2 if name == "grouped-query" else 1
@@ -210,9 +225,17 @@ def query_attention(layer: Layer, data: Dataset) -> dict[str, float]:
 
 
 def train(
-    name: str, seed: int, *, blind: bool = False, steps: int = STEPS
+    name: str,
+    seed: int,
+    *,
+    blind: bool = False,
+    steps: int = STEPS,
+    observe: Callable[[int, Layer, np.ndarray, np.ndarray], None] | None = None,
 ) -> tuple[list[dict], dict[str, float]]:
-    """Train one model and return ``(learning curve, final metrics)``."""
+    """Train one model and return ``(learning curve, final metrics)``.
+
+    ``observe(step, layer, x, labels)`` is called with the batch of every step, before the update.
+    """
     streams = np.random.SeedSequence([seed, 7]).spawn(4)
     data_rng, layer_rng, batch_rng, test_rng = map(np.random.default_rng, streams)
     training, validation = split(data_rng)
@@ -239,9 +262,10 @@ def train(
         if len(order) < BATCH:
             order = batch_rng.permutation(TRAIN)
         batch, order = training.take(order[:BATCH]), order[BATCH:]
-        _, gradients = loss_and_gradients(
-            layer, forward, backward, batch.tokens(blind), batch.labels
-        )
+        x, labels = batch.tokens(blind), batch.labels
+        if observe is not None:
+            observe(step, layer, x, labels)
+        _, gradients = loss_and_gradients(layer, forward, backward, x, labels)
         updates = get_parameter_gradients(gradients)
         layer = with_parameters(
             layer,
@@ -265,7 +289,7 @@ def train(
         x = moved.tokens()
         metrics["redirected_new_accuracy"] = evaluate(layer, x, moved.labels)[1]
         metrics["redirected_old_accuracy"] = evaluate(layer, x, validation.labels)[1]
-        if name != "sliding-window":
+        if name != "sliding-window" and not name.startswith(BLOCKWISE):
             metrics |= query_attention(layer, validation)
     return curve, metrics
 

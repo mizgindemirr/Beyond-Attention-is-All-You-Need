@@ -10,15 +10,22 @@ from __future__ import annotations
 import gc
 import tracemalloc
 from collections.abc import Callable
-from typing import TypeVar
+from typing import NamedTuple, TypeVar
 
 T = TypeVar("T")
 
 
-def measure_peak_memory(function: Callable[[], T]) -> tuple[T, int]:
-    """Return ``(result, peak)`` with the peak bytes allocated on top of existing data.
+class MemoryUse(NamedTuple):
+    """Bytes allocated by a call at its peak and those still alive after it returned."""
 
-    The result of the call is part of the peak. Tracing slows Python code down, so
+    peak: int
+    retained: int
+
+
+def measure_memory(function: Callable[[], T]) -> tuple[T, MemoryUse]:
+    """Return the result of a call and the memory allocated on top of existing data.
+
+    The result of the call is part of both numbers. Tracing slows Python code down, so
     memory and latency must be measured in separate calls.
     """
     if tracemalloc.is_tracing():
@@ -27,7 +34,13 @@ def measure_peak_memory(function: Callable[[], T]) -> tuple[T, int]:
     tracemalloc.start()
     try:
         result = function()
-        peak = tracemalloc.get_traced_memory()[1]
+        retained, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    return result, peak
+    return result, MemoryUse(peak, retained)
+
+
+def measure_peak_memory(function: Callable[[], T]) -> tuple[T, int]:
+    """Return ``(result, peak)``; see :func:`measure_memory`."""
+    result, use = measure_memory(function)
+    return result, use.peak

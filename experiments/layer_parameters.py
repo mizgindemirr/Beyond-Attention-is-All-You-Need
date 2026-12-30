@@ -11,6 +11,7 @@ from dataclasses import replace
 import numpy as np
 
 from attention import (
+    BlockwiseAttention,
     CrossAttention,
     GroupedQueryAttention,
     LinearProjection,
@@ -29,12 +30,13 @@ Layer = (
     | MultiQueryAttention
     | GroupedQueryAttention
     | SlidingWindowAttention
+    | BlockwiseAttention
 )
 
 
 def get_projections(layer: Layer) -> dict[str, LinearProjection]:
     """Return the projections of ``layer`` by name."""
-    if isinstance(layer, SlidingWindowAttention):
+    if isinstance(layer, (SlidingWindowAttention, BlockwiseAttention)):
         return get_projections(layer.attention)
     if isinstance(layer, (MultiQueryAttention, GroupedQueryAttention)):
         return {n: getattr(layer, n) for n in ("query", "key", "value", "output")}
@@ -46,7 +48,7 @@ def get_projections(layer: Layer) -> dict[str, LinearProjection]:
 
 def with_projections(layer: Layer, projections: Mapping[str, LinearProjection]) -> Layer:
     """Return a copy of ``layer`` that uses ``projections``."""
-    if isinstance(layer, SlidingWindowAttention):
+    if isinstance(layer, (SlidingWindowAttention, BlockwiseAttention)):
         return replace(layer, attention=with_projections(layer.attention, projections))
     if isinstance(layer, (MultiQueryAttention, GroupedQueryAttention)):
         return replace(layer, **projections)
