@@ -45,3 +45,26 @@ def reference_layer(layer, num_kv_heads, x, source, mask):
     if layer.output.bias is not None:
         output = output + layer.output.bias
     return output, np.stack([r[1] for r in results])
+
+
+def reference_attention_gradients(query, key, value, mask, upstream, scale=None):
+    """Gradients of ``sum(upstream * output)`` with one explicit Jacobian per query."""
+    scale = 1 / math.sqrt(query.shape[1]) if scale is None else scale
+    _, weights = reference_attention(query, key, value, mask, scale)
+    result = {
+        "query": np.zeros_like(query),
+        "key": np.zeros_like(key),
+        "value": np.zeros_like(value),
+        "scores": np.zeros_like(weights),
+        "weights": np.zeros_like(weights),
+    }
+    for t, p in enumerate(weights):
+        for s in range(len(key)):
+            result["weights"][t, s] = math.fsum(upstream[t] * value[s])
+            result["value"][s] += p[s] * upstream[t]
+        jacobian = np.diag(p) - np.outer(p, p)
+        result["scores"][t] = jacobian @ result["weights"][t]
+        for s in range(len(key)):
+            result["query"][t] += scale * result["scores"][t, s] * key[s]
+            result["key"][s] += scale * result["scores"][t, s] * query[t]
+    return result
