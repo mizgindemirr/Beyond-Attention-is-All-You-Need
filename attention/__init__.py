@@ -7,6 +7,7 @@ from attention.functional import (
     scaled_dot_product_attention,
     softmax,
 )
+from attention.grouped_query import GroupedQueryAttention, kv_head_assignment
 from attention.masking import (
     causal_mask,
     combine_masks,
@@ -15,6 +16,7 @@ from attention.masking import (
     padding_mask,
 )
 from attention.multi_head import MultiHeadAttention
+from attention.multi_query import MultiQueryAttention
 from attention.projections import LinearProjection, QKVProjection
 from attention.self_attention import SelfAttention
 
@@ -23,8 +25,10 @@ __version__ = "0.1.0"
 __all__ = [
     "AttentionResult",
     "CrossAttention",
+    "GroupedQueryAttention",
     "LinearProjection",
     "MultiHeadAttention",
+    "MultiQueryAttention",
     "QKVProjection",
     "SelfAttention",
     "causal_mask",
@@ -32,6 +36,7 @@ __all__ = [
     "dot_product_scores",
     "expand_key_padding_mask",
     "expand_query_padding_mask",
+    "kv_head_assignment",
     "padding_mask",
     "scaled_dot_product_attention",
     "softmax",
