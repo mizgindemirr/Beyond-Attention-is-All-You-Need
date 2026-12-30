@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike
 
-from attention._numerics import Kernel
+from attention._numerics import FloatArray, Kernel
 from attention.functional import AttentionResult, scaled_dot_product_attention
 from attention.masking import causal_mask, combine_masks, expand_key_padding_mask
 from attention.projections import QKVProjection
@@ -99,7 +99,7 @@ class SelfAttention:
         attention: Kernel,
     ) -> AttentionResult:
         """Evaluate the layer with ``attention`` as its attention function."""
-        query, key, value = self.projection(x, x)
+        query, key, value = self._project(x, None)
         mask = combine_masks(
             causal_mask(query.shape[-2]) if self.causal else None,
             None
@@ -108,3 +108,15 @@ class SelfAttention:
             attention_mask,
         )
         return attention(query, key, value, mask)
+
+    def _project(
+        self, x: ArrayLike, source: ArrayLike | None
+    ) -> tuple[FloatArray, FloatArray, FloatArray]:
+        """Return queries, keys and values, shaped for the attention function."""
+        if source is not None:
+            raise ValueError("self-attention takes no source sequence")
+        return self.projection(x, x)
+
+    def _merge(self, heads: FloatArray) -> FloatArray:
+        """Map the output of the attention function to the layer output."""
+        return heads

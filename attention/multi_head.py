@@ -14,7 +14,7 @@ from attention._heads import (
     split_heads,
     validate_num_heads,
 )
-from attention._numerics import Kernel, require_same_dtype
+from attention._numerics import FloatArray, Kernel, require_same_dtype
 from attention.functional import AttentionResult, scaled_dot_product_attention
 from attention.projections import LinearProjection, QKVProjection
 
@@ -167,7 +167,7 @@ class MultiHeadAttention:
         attention: Kernel,
     ) -> AttentionResult:
         """Evaluate the layer with ``attention`` as its attention function."""
-        query, key, value = self.projection(x, x if source is None else source)
+        query, key, value = self._project(x, source)
         mask = layer_mask(
             query.shape[-2],
             self.causal,
@@ -175,10 +175,20 @@ class MultiHeadAttention:
             key_padding_mask,
             attention_mask,
         )
-        heads, weights = attention(
+        heads, weights = attention(query, key, value, mask)
+        return AttentionResult(self._merge(heads), weights)
+
+    def _project(
+        self, x: ArrayLike, source: ArrayLike | None
+    ) -> tuple[FloatArray, FloatArray, FloatArray]:
+        """Return queries, keys and values, shaped for the attention function."""
+        query, key, value = self.projection(x, x if source is None else source)
+        return (
             split_heads(query, self.num_heads),
             split_heads(key, self.num_heads),
             split_heads(value, self.num_heads),
-            mask,
         )
-        return AttentionResult(self.output_projection(merge_heads(heads)), weights)
+
+    def _merge(self, heads: FloatArray) -> FloatArray:
+        """Map the output of the attention function to the layer output."""
+        return self.output_projection(merge_heads(heads))

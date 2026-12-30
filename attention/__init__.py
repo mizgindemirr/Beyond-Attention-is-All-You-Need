@@ -1,5 +1,6 @@
 """Reference NumPy implementation of attention mechanisms."""
 
+from attention.blockwise import BlockwiseAttention, BlockwiseResult, blockwise_attention
 from attention.cross_attention import CrossAttention
 from attention.functional import (
     AttentionResult,
@@ -39,6 +40,8 @@ __version__ = "0.1.0"
 
 __all__ = [
     "AttentionResult",
+    "BlockwiseAttention",
+    "BlockwiseResult",
     "CrossAttention",
     "GroupedQueryAttention",
     "LinearProjection",
@@ -50,6 +53,7 @@ __all__ = [
     "SlidingWindowAttention",
     "SoftmaxState",
     "band_to_dense",
+    "blockwise_attention",
     "causal_mask",
     "combine_masks",
     "dot_product_scores",

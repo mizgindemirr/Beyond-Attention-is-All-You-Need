@@ -16,7 +16,7 @@ from attention._heads import (
     validate_num_heads,
     validate_shared_kv_projections,
 )
-from attention._numerics import Kernel
+from attention._numerics import FloatArray, Kernel
 from attention.functional import AttentionResult, scaled_dot_product_attention
 from attention.projections import LinearProjection
 
@@ -144,29 +144,36 @@ class GroupedQueryAttention:
         attention: Kernel,
     ) -> AttentionResult:
         """Evaluate the layer with ``attention`` as its attention function."""
-        source_or_x = x if source is None else source
-        groups, per_group = self.num_kv_heads, self.num_heads // self.num_kv_heads
-        queries = split_heads(self.query(x), self.num_heads)
-        *batch, _, length, d_k = queries.shape
+        query, key, value = self._project(x, source)
         mask = layer_mask(
-            length,
+            query.shape[-2],
             self.causal,
             source is not None,
             key_padding_mask,
             attention_mask,
             head_axes=2,
         )
-        keys = split_heads(self.key(source_or_x), groups)
-        values = split_heads(self.value(source_or_x), groups)
-        heads, weights = attention(
+        heads, weights = attention(query, key, value, mask)
+        return AttentionResult(self._merge(heads), merge_groups(weights))
+
+    def _project(
+        self, x: ArrayLike, source: ArrayLike | None
+    ) -> tuple[FloatArray, FloatArray, FloatArray]:
+        """Return queries, keys and values, shaped for the attention function."""
+        origin = x if source is None else source
+        groups, per_group = self.num_kv_heads, self.num_heads // self.num_kv_heads
+        queries = split_heads(self.query(x), self.num_heads)
+        *batch, _, length, d_k = queries.shape
+        return (
             queries.reshape(*batch, groups, per_group, length, d_k),
-            keys[..., np.newaxis, :, :],  # (..., g, 1, S, d_k)
-            values[..., np.newaxis, :, :],  # (..., g, 1, S, d_v)
-            mask,
+            # (..., g, 1, S, d): broadcast over the query heads of a group
+            split_heads(self.key(origin), groups)[..., np.newaxis, :, :],
+            split_heads(self.value(origin), groups)[..., np.newaxis, :, :],
         )
-        return AttentionResult(
-            self.output(merge_heads(merge_groups(heads))), merge_groups(weights)
-        )
+
+    def _merge(self, heads: FloatArray) -> FloatArray:
+        """Map the output of the attention function to the layer output."""
+        return self.output(merge_heads(merge_groups(heads)))
 
 
 def merge_groups(x: NDArray) -> NDArray:

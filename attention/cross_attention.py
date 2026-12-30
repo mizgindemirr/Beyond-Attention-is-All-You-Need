@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike
 
-from attention._numerics import Kernel
+from attention._numerics import FloatArray, Kernel
 from attention.functional import AttentionResult, scaled_dot_product_attention
 from attention.masking import combine_masks, expand_key_padding_mask
 from attention.projections import QKVProjection
@@ -84,7 +84,7 @@ class CrossAttention:
         attention: Kernel,
     ) -> AttentionResult:
         """Evaluate the layer with ``attention`` as its attention function."""
-        query, key, value = self.projection(x, source)
+        query, key, value = self._project(x, source)
         mask = combine_masks(
             None
             if key_padding_mask is None
@@ -92,3 +92,15 @@ class CrossAttention:
             attention_mask,
         )
         return attention(query, key, value, mask)
+
+    def _project(
+        self, x: ArrayLike, source: ArrayLike | None
+    ) -> tuple[FloatArray, FloatArray, FloatArray]:
+        """Return queries, keys and values, shaped for the attention function."""
+        if source is None:
+            raise ValueError("cross-attention requires a source sequence")
+        return self.projection(x, source)
+
+    def _merge(self, heads: FloatArray) -> FloatArray:
+        """Map the output of the attention function to the layer output."""
+        return heads

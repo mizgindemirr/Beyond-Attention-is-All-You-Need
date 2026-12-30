@@ -15,7 +15,7 @@ from attention._heads import (
     validate_num_heads,
     validate_shared_kv_projections,
 )
-from attention._numerics import Kernel
+from attention._numerics import FloatArray, Kernel
 from attention.functional import AttentionResult, scaled_dot_product_attention
 from attention.projections import LinearProjection
 
@@ -125,19 +125,28 @@ class MultiQueryAttention:
         attention: Kernel,
     ) -> AttentionResult:
         """Evaluate the layer with ``attention`` as its attention function."""
-        source_or_x = x if source is None else source
-        queries = split_heads(self.query(x), self.num_heads)
+        query, key, value = self._project(x, source)
         mask = layer_mask(
-            queries.shape[-2],
+            query.shape[-2],
             self.causal,
             source is not None,
             key_padding_mask,
             attention_mask,
         )
-        heads, weights = attention(
-            queries,  # (..., h, T, d_k)
-            self.key(source_or_x)[..., np.newaxis, :, :],  # (..., 1, S, d_k)
-            self.value(source_or_x)[..., np.newaxis, :, :],  # (..., 1, S, d_v)
-            mask,
+        heads, weights = attention(query, key, value, mask)
+        return AttentionResult(self._merge(heads), weights)
+
+    def _project(
+        self, x: ArrayLike, source: ArrayLike | None
+    ) -> tuple[FloatArray, FloatArray, FloatArray]:
+        """Return queries, keys and values, shaped for the attention function."""
+        origin = x if source is None else source
+        return (
+            split_heads(self.query(x), self.num_heads),  # (..., h, T, d_k)
+            self.key(origin)[..., np.newaxis, :, :],  # (..., 1, S, d_k)
+            self.value(origin)[..., np.newaxis, :, :],  # (..., 1, S, d_v)
         )
-        return AttentionResult(self.output(merge_heads(heads)), weights)
+
+    def _merge(self, heads: FloatArray) -> FloatArray:
+        """Map the output of the attention function to the layer output."""
+        return self.output(merge_heads(heads))
