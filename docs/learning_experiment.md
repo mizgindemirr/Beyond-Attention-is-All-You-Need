@@ -81,6 +81,11 @@ Validation accuracy in percent during training, mean over seeds:
 * **Attention.** The weight on the target is only 0.42 to 0.46, because the query token contains the same key and receives nearly the same
   weight (0.41 to 0.42). It carries no value, so it scales the logits without changing their order. This is a property of the task encoding.
 
+## Blockwise attention
+
+The same runs with blockwise instead of dense attention reproduce losses and accuracies up to rounding; see
+[memory_scaling_analysis.md](memory_scaling_analysis.md#training).
+
 ## Limitations
 
 * One small synthetic task with one-hot inputs. $W_Q W_K^\top$ only has to approximate a multiple of the identity on 16 keys.

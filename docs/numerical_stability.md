@@ -104,9 +104,13 @@ The backward passes in `attention.backward` follow the same policy:
 * Fully masked rows, padded keys and masked scores have exactly zero gradient. An upstream gradient at a fully masked
   row has no effect except on an output bias.
 * The softmax derivative keeps its relative accuracy for nearly one-hot weights; see
-  [backward_derivations.md](backward_derivations.md#softmax).
+  [backward_derivations.md](backward_derivations.md#softmax). This does not hold for the blockwise backward pass, whose error is small in
+  absolute terms only; see [memory_efficient_backward.md](memory_efficient_backward.md#accuracy-for-saturated-weights).
 
 Measured gradient errors of all dtypes are listed in [gradient_validation.md](gradient_validation.md#precision).
+
+Online softmax and blockwise attention follow the same contract. Their special cases, such as fully masked blocks, are listed in
+[online_softmax.md](online_softmax.md#special-cases).
 
 ## Limitations
 

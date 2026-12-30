@@ -70,6 +70,13 @@ Inference, forward with context and backward alternate; three warm-up and 30 tim
 the backward pass and is up to 30 % slower than the forward pass with context at $T = 64$, although both perform the same arithmetic. Cold caches
 are the probable cause. Ratios refer to the forward pass with context.
 
+**Blockwise attention.** The experiments measure the attention function without projections, for one head, float32 and batch size one.
+`blockwise_memory.csv` varies the length (128 to 16384) at $d = 64$ and the width (32 to 256) at $T = 2048$, for four block sizes; for
+$T = 16384$ only blocks of 256 are measured. Problems above 8 GiB in theory would be excluded; none was. Forward and backward pass
+alternate for one implementation at a time, because keeping all contexts would occupy the memory under test: one warm-up call and 20, 7 or 3
+timed calls depending on the length. In `block_size.csv` all configurations take turns, with one warm-up and 7 timed calls. The full product of lengths, widths and
+block sizes was **not** measured.
+
 All random numbers derive from seed 0.
 
 ## Reproduction
@@ -82,6 +89,9 @@ python -m experiments.architecture_comparison latency
 python -m experiments.sliding_window_analysis
 python -m experiments.head_analysis
 python -m experiments.backward_cost
+python -m experiments.blockwise_memory_scaling
+python -m experiments.block_size_analysis
+python -m experiments.recomputation_analysis
 ```
 
 Theoretical columns and head statistics are deterministic. Peak memory varies by a few

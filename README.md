@@ -7,8 +7,9 @@ mathematical correctness, defined numerical behaviour and reproducible validatio
 speed. No deep-learning framework is required; PyTorch is used only by optional tests.
 
 The project covers the forward and the manually derived backward computation of single-head,
-multi-head, multi-query, grouped-query and sliding-window attention, tools for analysing attention
-weights and gradients, and benchmarks of this implementation. There is no automatic differentiation.
+multi-head, multi-query, grouped-query and sliding-window attention, a blockwise evaluation with linear
+memory, tools for analysing attention weights and gradients, and benchmarks of this implementation. There is no
+automatic differentiation. GPU kernels are not implemented.
 
 ## Implemented Attention Mechanisms
 
@@ -24,6 +25,8 @@ weights and gradients, and benchmarks of this implementation. There is no automa
 | Multi-query attention | `MultiQueryAttention` |
 | Grouped-query attention | `GroupedQueryAttention`, `kv_head_assignment` |
 | Sliding-window attention, local and dense reference | `SlidingWindowAttention`, `sliding_window_attention`, `sliding_window_attention_dense` |
+| Online softmax with streaming, merging and masks | `online_softmax_init`, `online_softmax_update`, `online_softmax_merge`, `online_softmax_normalize` |
+| Blockwise attention for all layers with full context | `blockwise_attention`, `BlockwiseAttention` |
 | Backward passes of all mechanisms above | `attention.backward`: `*_forward`, `*_backward` |
 | Softmax derivative as VJP, JVP and explicit Jacobian | `softmax_backward`, `softmax_jvp`, `softmax_jacobian` |
 | Numerical gradients and error measures | `numerical_gradient`, `compare_gradients` |
@@ -44,8 +47,9 @@ $$
 H_i = \mathrm{Attention}(X W_Q^{(i)}, Y W_K^{(i)}, Y W_V^{(i)})
 $$
 
-For query length $T$ and key length $S$, one head takes $O(TS(d_k + d_v))$ time and $O(TS)$
-memory per sequence.
+For query length $T$ and key length $S$, one head takes $O(TS(d_k + d_v))$ time. The dense implementation creates the scores and
+weights and needs $O(TS)$ memory per sequence. The [blockwise implementation](docs/blockwise_attention.md) computes the same function
+in blocks of $b_q \times b_k$ pairs with $O(b_q b_k + (b_q + b_k) d + T)$ memory in addition to inputs and output. Its time is still quadratic.
 
 Grouped-query attention lets query head $i$ use the key/value head $\lfloor i g / h \rfloor$ of $g$
 heads. Multi-head ($g = h$) and multi-query attention ($g = 1$) are its limiting cases. Sharing
@@ -85,6 +89,7 @@ python -m pip install -e ".[reference]" # with pytest and PyTorch
 ```python
 import numpy as np
 from attention import (
+    BlockwiseAttention,
     GroupedQueryAttention,
     MultiHeadAttention,
     SelfAttention,
@@ -93,7 +98,12 @@ from attention import (
     scaled_dot_product_attention,
 )
 from attention.analysis import head_redundancy
-from attention.backward import multi_head_attention_backward, multi_head_attention_forward
+from attention.backward import (
+    blockwise_layer_backward,
+    blockwise_layer_forward,
+    multi_head_attention_backward,
+    multi_head_attention_forward,
+)
 
 rng = np.random.default_rng(0)
 
@@ -128,6 +138,12 @@ gradients = multi_head_attention_backward(context, grad_output)
 gradients.input  # (2, 6, 16)
 gradients.query.weight  # (16, 16), like W_Q
 gradients.attention.scores  # (2, 4, 6, 6), one matrix per head
+
+# The same layer in blocks: no T x T array in either pass, and no weights unless requested
+blockwise = BlockwiseAttention(layer, query_block_size=4, key_block_size=4)
+output, weights = blockwise(x)  # (2, 6, 16), None
+result, context = blockwise_layer_forward(blockwise, x)  # keeps two numbers per query, no weights
+gradients = blockwise_layer_backward(context, result.output)  # recomputes the weights
 ```
 
 A complete script is in [examples/basic_attention.py](examples/basic_attention.py).
@@ -142,6 +158,8 @@ A complete script is in [examples/basic_attention.py](examples/basic_attention.p
   `FloatingPointError`. Neither is propagated silently.
 * The softmax derivative does not lose accuracy for nearly one-hot weights. float16 gradients are
   accumulated in float32 through the whole layer; those below 3e-8 become zero.
+* The blockwise backward pass has the same absolute accuracy, but loses the *relative* accuracy of the gradient of single queries whose
+  weights are nearly one-hot; see [docs/memory_efficient_backward.md](docs/memory_efficient_backward.md#accuracy-for-saturated-weights).
 
 The full contract, the error analysis and measured errors are in
 [docs/numerical_stability.md](docs/numerical_stability.md).
@@ -150,7 +168,7 @@ The full contract, the error analysis and measured errors are in
 
 ```
 python -m pytest
-python -m pytest tests/test_reference.py tests/test_backward_reference.py -rP  # PyTorch differences
+python -m pytest tests/test_reference.py tests/test_backward_reference.py tests/test_blockwise_reference.py -rP  # PyTorch differences
 ```
 
 The tests compare against values derived by hand, a 50-digit evaluation of softmax, a scalar
@@ -189,6 +207,15 @@ Worst case over all 14 test problems:
 | PyTorch autograd, float32 | 1.7e-05 | 8.7 ε |
 | float32 against float64 | 3.9e-06 | 2.2e-07 |
 | float16 against float64 | 1.1e-02 | 9.0e-04 |
+
+Blockwise attention is compared with dense attention, float64, central differences and PyTorch autograd. Largest normalised errors
+over output and gradients:
+
+| Comparison | float32 | float64 |
+|---|---|---|
+| Blockwise against dense | 5.9e-7 | 1.4e-15 |
+| Blockwise against PyTorch autograd | 5.3e-7 | 1.6e-15 |
+| Blockwise against central differences | not run | 3.3e-10 |
 
 Definitions, step-size study and all results are in
 [docs/gradient_validation.md](docs/gradient_validation.md).
@@ -245,6 +272,18 @@ The backward pass takes 1.8 to 2.3 times as long as the forward pass (theory: 2.
 layer learns key-value retrieval: 100 % validation accuracy against 12 % untrained and 33 % for the best prediction
 without the query, and over 99 % on key-value combinations that never occurred in training.
 
+**Blockwise attention.** One head, $d = 64$, float32, no mask, blocks of 256, one BLAS thread. Peaks are allocations in addition to the operands:
+
+| $T$ | | Forward, ms | Backward, ms | Forward peak, MiB | Backward peak, MiB |
+|---|---|---|---|---|---|
+| 1024 | dense | 4.46 | 7.68 | 5.25 | 12 |
+| 1024 | blockwise | 4.01 | 7.63 | 0.582 | 1.29 |
+| 16384 | dense | 1,356 | 2,160 | 1,284 | 3,072 |
+| 16384 | blockwise | 1,012 | 1,919 | 5.14 | 13 |
+
+Memory grows linearly, latency still quadratically. Blockwise attention is slower than dense attention for short sequences, for small blocks and, at $T = 2048$, for
+$d = 256$. All measurements are in [docs/memory_scaling_analysis.md](docs/memory_scaling_analysis.md).
+
 From the repository root:
 
 ```
@@ -262,6 +301,12 @@ python -m experiments.head_gradient_analysis
 python -m experiments.shared_kv_gradients
 python -m experiments.learning_experiment         # about 30 seconds
 python -m experiments.backward_cost               # timing, needs an idle machine
+python -m experiments.online_softmax_analysis
+python -m experiments.blockwise_validation        # about 30 seconds
+python -m experiments.blockwise_memory_scaling    # about 2 minutes, up to 5 GiB of memory, needs an idle machine
+python -m experiments.block_size_analysis         # about 3 minutes, needs an idle machine
+python -m experiments.recomputation_analysis      # about 1 minute, needs an idle machine
+python -m experiments.blockwise_learning          # about 2 minutes
 ```
 
 ## References
@@ -276,5 +321,14 @@ python -m experiments.backward_cost               # timing, needs an idle machin
   [arXiv:2305.13245](https://arxiv.org/abs/2305.13245)
 * I. Beltagy, M. E. Peters, A. Cohan. Longformer: The Long-Document Transformer. 2020.
   [arXiv:2004.05150](https://arxiv.org/abs/2004.05150)
+* M. Milakov, N. Gimelshein. Online normalizer calculation for softmax. 2018.
+  [arXiv:1805.02867](https://arxiv.org/abs/1805.02867)
+* M. N. Rabe, C. Staats. Self-attention Does Not Need O(n²) Memory. 2021.
+  [arXiv:2112.05682](https://arxiv.org/abs/2112.05682)
+* T. Dao, D. Y. Fu, S. Ermon, A. Rudra, C. Ré. FlashAttention: Fast and Memory-Efficient Exact Attention with
+  IO-Awareness. Advances in Neural Information Processing Systems 35, 2022.
+  [arXiv:2205.14135](https://arxiv.org/abs/2205.14135)
+* T. Dao. FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning. 2023.
+  [arXiv:2307.08691](https://arxiv.org/abs/2307.08691)
 
 Released under the [MIT License](LICENSE).

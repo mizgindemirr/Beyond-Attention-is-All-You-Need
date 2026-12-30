@@ -38,6 +38,12 @@ With band width $W$ the score elements are $B h T W$ and the products cost $4 B 
 linear in $T$. The projections do not depend on $W$. The fraction of query-key pairs inside the
 window is about $W / T$.
 
+### Blockwise evaluation
+
+All formulas above describe dense evaluation, where scores and weights exist as complete arrays. Blockwise evaluation needs
+$O(b_q b_k + (b_q + b_k) d + T)$ memory instead of $O(TS)$ for the same function and does **not** reduce the quadratic number of operations.
+Formulas for both, separated by tensor, and measurements are in [memory_scaling_analysis.md](memory_scaling_analysis.md).
+
 ### Autoregressive decoding (theoretical only)
 
 **This repository has no KV cache; nothing in this section was measured.** With a cache, the step

@@ -6,6 +6,7 @@ Run ``python examples/basic_attention.py`` after installing the package.
 import numpy as np
 
 from attention import (
+    BlockwiseAttention,
     CrossAttention,
     GroupedQueryAttention,
     MultiHeadAttention,
@@ -62,6 +63,12 @@ def main() -> None:
     windowed = SlidingWindowAttention(multi_head, window_size=2)
     output, weights = windowed(x, key_padding_mask=valid)
     print("Sliding window: output", output.shape, "banded weights", weights.shape)
+
+    # The same function as the layer itself, evaluated without a complete weight matrix
+    blockwise = BlockwiseAttention(multi_head, query_block_size=2, key_block_size=2)
+    dense = multi_head(x, key_padding_mask=valid).output
+    difference = np.abs(blockwise(x, key_padding_mask=valid).output - dense).max()
+    print("Blockwise attention: largest difference from dense", difference)
 
 
 if __name__ == "__main__":
