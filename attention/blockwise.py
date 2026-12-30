@@ -252,6 +252,8 @@ class BlockPlan:
 
     ``padding`` ``(..., S)`` and ``pairs`` ``(..., T, S)`` are views of the masks of the caller.
     ``batch`` is the batch shape of the scores; that of the output includes the values as well.
+    With ``causal``, query ``t`` sees the keys ``s <= t + offset``; the offset is the number of
+    cached tokens before the first query, see :mod:`attention.decoding`.
     """
 
     query: FloatArray
@@ -263,6 +265,7 @@ class BlockPlan:
     pairs: BoolArray | None
     query_block_size: int
     key_block_size: int
+    offset: int = 0
 
     @property
     def dtype(self) -> np.dtype:
@@ -306,15 +309,17 @@ class BlockPlan:
         range of keys ends with the last query, whatever the block sizes are.
         """
         stop = self.key.shape[-2]
-        for columns in _ranges(min(stop, rows.stop) if self.causal else stop, self.key_block_size):
+        if self.causal:
+            stop = min(stop, rows.stop + self.offset)
+        for columns in _ranges(stop, self.key_block_size):
             excluded = self._excluded(rows, columns)
             if excluded is None or not excluded.all():
                 yield columns, excluded
 
     def _excluded(self, rows: slice, columns: slice) -> BoolArray | None:
         parts = []
-        if self.causal and columns.stop - 1 > rows.start:
-            queries = np.arange(rows.start, rows.stop)[:, np.newaxis]
+        if self.causal and columns.stop - 1 > rows.start + self.offset:
+            queries = np.arange(rows.start, rows.stop)[:, np.newaxis] + self.offset
             parts.append(np.arange(columns.start, columns.stop) > queries)
         if self.padding is not None:
             parts.append(~self.padding[..., np.newaxis, columns])

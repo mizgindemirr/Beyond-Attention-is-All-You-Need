@@ -276,7 +276,20 @@ def attend(
     Expects validated operands in the accumulation dtype. Overwrites ``scores`` with the
     unrounded weights.
     """
-    excluded = None if mask is None else ~mask
+    normalize_scores(scores, None if mask is None else ~mask)
+    output = weighted_sum(scores, v)
+    return AttentionResult(
+        output=round_result(output, dtype, "attention output"),
+        weights=round_result(scores, dtype, "attention weights"),
+    )
+
+
+def normalize_scores(scores: FloatArray, excluded: BoolArray | None) -> None:
+    """Overwrite scores ``(..., S)`` with the attention weights.
+
+    ``excluded`` broadcasts to ``scores``. Raises ``FloatingPointError`` if a score that is not
+    excluded overflowed.
+    """
     usable = np.isfinite(scores)
     if excluded is not None:
         usable |= excluded
@@ -286,16 +299,17 @@ def attend(
         )
     del usable
     softmax_in_place(scores, -1, excluded)
+
+
+def weighted_sum(weights: FloatArray, v: FloatArray) -> FloatArray:
+    """Return ``weights @ v`` in the accumulation dtype."""
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        output = np.matmul(scores, v)
+        output = np.matmul(weights, v)
     # The exact output is a convex combination of the rows of v and hence bounded by the
     # largest finite number. An infinity can only stem from weights summing to 1 + eps.
     limit = np.finfo(output.dtype).max
     np.clip(output, -limit, limit, out=output)
-    return AttentionResult(
-        output=round_result(output, dtype, "attention output"),
-        weights=round_result(scores, dtype, "attention weights"),
-    )
+    return output
 
 
 def _broadcast_batch(**arrays: FloatArray) -> tuple[int, ...]:

@@ -3,6 +3,7 @@
 from attention.blockwise import BlockwiseAttention, BlockwiseResult, blockwise_attention
 from attention.cache import KVCache
 from attention.cross_attention import CrossAttention
+from attention.decoding import CachedAttention, CachedAttentionResult
 from attention.functional import (
     AttentionResult,
     dot_product_scores,
@@ -44,6 +45,8 @@ __all__ = [
     "AttentionResult",
     "BlockwiseAttention",
     "BlockwiseResult",
+    "CachedAttention",
+    "CachedAttentionResult",
     "CrossAttention",
     "GroupedQueryAttention",
     "KVCache",
