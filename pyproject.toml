@@ -10,17 +10,26 @@ requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = ["numpy>=1.26"]
+keywords = ["attention", "transformer", "numpy", "kv-cache", "reference-implementation"]
+authors = [{ name = "Mizgin Demir" }]
 dynamic = ["version"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
 reference = ["pytest>=8", "torch>=2.1"]
+pretrained = ["torch>=2.6", "transformers>=5.27"]
 
 [tool.setuptools]
 packages = ["attention", "attention.analysis", "attention.backward"]
@@ -34,6 +43,8 @@ version = { attr = "attention.__version__" }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-ra --strict-markers"
+# Tests that need downloaded models run with: python -m pytest -m pretrained
+addopts = "-ra --strict-markers -m 'not pretrained'"
+markers = ["pretrained: needs the pretrained models in the local cache; never downloads"]
 # A leaked NumPy RuntimeWarning is an unhandled numerical event, hence a failure.
 filterwarnings = ["error"]

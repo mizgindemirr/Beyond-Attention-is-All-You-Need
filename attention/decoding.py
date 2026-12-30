@@ -251,7 +251,7 @@ class CachedAttention:
         self._validate(inputs, cache)
         batch, tokens, _ = inputs.shape
         groups, d_k, d_v = self._cache_shape
-        query, key, value = self.layer._project(inputs, None)
+        query, key, value = self._project(inputs, cache)
         # Query heads that share a key/value head form the axis r: (B, g, r, m, d_k).
         per_group = self._projections.query.d_out // (groups * d_k)
         queries = query.reshape(batch, groups, per_group, tokens, d_k)
@@ -279,6 +279,12 @@ class CachedAttention:
             undo()
             raise
         return CachedAttentionResult(output, weights)
+
+    def _project(
+        self, x: FloatArray, cache: KVCache | SlidingKVCache
+    ) -> tuple[FloatArray, FloatArray, FloatArray]:
+        """Project the new tokens. A subclass may encode ``cache.position`` in queries and keys."""
+        return self.layer._project(x, None)
 
     def _validate(self, x: FloatArray, cache: KVCache | SlidingKVCache) -> None:
         expected = KVCache if self.window_size is None else SlidingKVCache
