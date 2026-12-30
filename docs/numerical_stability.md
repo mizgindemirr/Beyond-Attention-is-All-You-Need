@@ -40,8 +40,10 @@ Subtracting the maximum over the unmasked entries removes both failures:
 | NaN or $+\infty$ among unmasked `softmax` logits | `ValueError` |
 | Masked `softmax` logits | ignored, any value is allowed |
 | $-\infty$ among `softmax` logits | equivalent to a masked entry |
-| Finite inputs whose unmasked score overflows the accumulation dtype | `FloatingPointError` |
-| Finite inputs whose result is not representable in the output dtype | `FloatingPointError` |
+| Finite inputs whose unmasked *scaled* score overflows the accumulation dtype | `FloatingPointError` |
+| Finite inputs for which only the unscaled product $QK^\top$ overflows | correct result; factors below one are applied to $Q$ before the product |
+| Values close to the largest finite number | correct result; the output is limited to the finite range, because a convex combination cannot exceed it |
+| Finite inputs whose projection is not representable in the output dtype | `FloatingPointError` |
 | Mask that is not boolean | `TypeError` |
 | Incompatible shapes, or a mask that would enlarge the scores | `ValueError` |
 
@@ -87,7 +89,8 @@ is meant to achieve.
 ## Limitations
 
 * float32 accumulates in float32. Summation is NumPy's, which is pairwise only along the
-  contiguous axis; compensated summation is not used.
+  contiguous axis; compensated summation is not used. The final product with $V$ is evaluated by
+  BLAS, whose error grows with $S$: averaging $10^7$ equal float32 values was off by 0.16 %.
 * Rows of float16 weights sum to one only up to rounding, and weights below about 3e-8 become
   zero.
 * Results are bitwise repeatable for the same environment and shapes. Different BLAS

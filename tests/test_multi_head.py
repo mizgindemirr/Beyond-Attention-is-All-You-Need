@@ -13,7 +13,7 @@ from attention import (
     padding_mask,
     scaled_dot_product_attention,
 )
-from attention.multi_head import merge_heads, split_heads
+from attention._heads import merge_heads, split_heads
 
 DTYPES = [np.float16, np.float32, np.float64]
 
@@ -128,6 +128,14 @@ def test_weights_are_normalised_per_head_and_masked_exactly(dtype):
     np.testing.assert_allclose(
         weights.sum(axis=-1, dtype=np.float64), 1.0, atol=16 * np.finfo(dtype).eps
     )
+
+
+def test_parameter_count():
+    rng = np.random.default_rng(0)
+    layer = MultiHeadAttention.initialize(32, 4, rng, d_source=20, d_k=6, d_v=5, bias=True)
+    weights = 32 * 24 + 20 * 24 + 20 * 20 + 20 * 32
+    assert layer.num_parameters == weights + 24 + 24 + 20 + 32
+    assert MultiHeadAttention.initialize(32, 4, rng).num_parameters == 4 * 32 * 32
 
 
 @pytest.mark.parametrize("dtype", DTYPES)

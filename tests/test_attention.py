@@ -12,6 +12,7 @@ from attention import (
     SelfAttention,
     causal_mask,
     dot_product_scores,
+    expand_query_padding_mask,
     padding_mask,
     scaled_dot_product_attention,
 )
@@ -353,6 +354,51 @@ def test_score_overflow_raises_unless_masked():
         query, key, value, np.array([[False, True]])
     )
     np.testing.assert_array_equal(result.weights, [[0.0, 1.0]])
+
+
+def test_score_is_finite_if_only_the_unscaled_product_overflows():
+    # 1024 * 3e18 * 1.5e17 = 4.6e38 exceeds float32, but divided by 32 it is 1.44e37.
+    query = np.full((1, 1024), 3e18, dtype=np.float32)
+    key = np.stack([np.full(1024, 1.5e17), np.zeros(1024)]).astype(np.float32)
+    np.testing.assert_allclose(
+        dot_product_scores(query, key), [[1.44e37, 0.0]], rtol=1e-5
+    )
+    result = scaled_dot_product_attention(query, key, np.array([[2.0], [1.0]], np.float32))
+    np.testing.assert_array_equal(result.output, [[2.0]])
+
+
+@pytest.mark.parametrize("scale", [1e-3, 1.0, 1e3])
+def test_scale_multiplies_the_scores(scale):
+    query, key, _ = random_qkv()
+    np.testing.assert_allclose(
+        dot_product_scores(query, key, scale=scale), scale * (query @ key.T), rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+@pytest.mark.parametrize("sign", [1, -1])
+def test_values_at_the_dtype_limit_do_not_overflow(dtype, sign):
+    # The exact output equals the common value. Rounded weights may sum to 1 + eps,
+    # which must not turn a representable convex combination into infinity.
+    limit = sign * np.finfo(dtype).max
+    for s in range(1, 40):
+        query, key, _ = random_qkv(seed=s, s=s, dtype=dtype)
+        output = scaled_dot_product_attention(query, key, np.full((s, 2), limit)).output
+        np.testing.assert_allclose(output, limit, rtol=8 * np.finfo(dtype).eps)
+
+
+def test_query_padding_is_independent_of_key_padding():
+    layer = SelfAttention.initialize(12, 8, 6, np.random.default_rng(11), dtype=np.float64)
+    x = np.random.default_rng(12).normal(size=(2, 5, 12))
+    valid = padding_mask([5, 3])
+    keys_only = layer(x, key_padding_mask=valid)
+    both = layer(
+        x, key_padding_mask=valid, attention_mask=expand_query_padding_mask(valid)
+    )
+    # Key padding alone still computes outputs at padded query positions.
+    np.testing.assert_allclose(keys_only.weights.sum(axis=-1), 1.0, rtol=1e-14)
+    np.testing.assert_array_equal(both.output[~valid], 0.0)
+    np.testing.assert_array_equal(both.output[valid], keys_only.output[valid])
 
 
 # --- Invalid input --------------------------------------------------------------------

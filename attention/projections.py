@@ -33,6 +33,9 @@ class LinearProjection:
         Finite array of shape ``(d_in, d_out)``.
     bias:
         Optional finite array of shape ``(d_out,)`` with the dtype of ``weight``.
+
+    The arrays are validated once and referenced, not copied. They must not be modified
+    afterwards.
     """
 
     weight: FloatArray
@@ -88,6 +91,11 @@ class LinearProjection:
     def d_out(self) -> int:
         """Output feature dimension."""
         return self.weight.shape[1]
+
+    @property
+    def num_parameters(self) -> int:
+        """Number of weights and biases."""
+        return self.weight.size + (0 if self.bias is None else self.bias.size)
 
     def __call__(self, x: ArrayLike) -> FloatArray:
         """Project ``x`` of shape ``(..., L, d_in)`` to ``(..., L, d_out)``.
@@ -159,6 +167,11 @@ class QKVProjection:
             key=LinearProjection.initialize(d_source, d_k, rng, bias=bias, dtype=dtype),
             value=LinearProjection.initialize(d_source, d_v, rng, bias=bias, dtype=dtype),
         )
+
+    @property
+    def num_parameters(self) -> int:
+        """Number of weights and biases."""
+        return sum(p.num_parameters for p in (self.query, self.key, self.value))
 
     def __call__(
         self, x: ArrayLike, source: ArrayLike

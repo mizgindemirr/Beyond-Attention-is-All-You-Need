@@ -101,6 +101,19 @@ def expand_key_padding_mask(key_padding_mask: ArrayLike) -> BoolArray:
     return array[..., np.newaxis, :]
 
 
+def expand_query_padding_mask(query_padding_mask: ArrayLike) -> BoolArray:
+    """Reshape a query padding mask ``(..., T)`` to an attention mask ``(..., T, 1)``.
+
+    A key padding mask hides padded positions from every query but still computes an
+    output *at* padded positions. Combining it with this mask removes those rows as
+    well: their weights and their attention output become zero.
+    """
+    array = as_mask(query_padding_mask, "query_padding_mask")
+    if array.ndim < 1:
+        raise ValueError("query_padding_mask must have shape (..., T)")
+    return array[..., np.newaxis]
+
+
 def combine_masks(*masks: ArrayLike | None) -> BoolArray | None:
     """Return the broadcast logical AND of ``masks``, ignoring ``None`` entries.
 

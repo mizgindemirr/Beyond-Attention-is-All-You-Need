@@ -13,6 +13,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from attention._numerics import (
+    BoolArray,
     FloatArray,
     accumulation_dtype,
     as_float_array,
@@ -20,7 +21,7 @@ from attention._numerics import (
     require_same_dtype,
     round_result,
 )
-from attention.masking import broadcast_mask
+from attention.masking import as_mask, broadcast_mask
 
 
 class AttentionResult(NamedTuple):
@@ -80,22 +81,13 @@ def softmax(x: ArrayLike, axis: int = -1, mask: ArrayLike | None = None) -> Floa
     if logits.ndim == 0:
         raise ValueError("x must have at least one dimension")
 
-    # -inf logits need no special case: they stay -inf under the shift, exp gives 0.
     support = np.True_ if mask is None else broadcast_mask(mask, logits.shape)
     if np.any(support & ~(logits < np.inf)):  # NaN < inf is False
         raise ValueError("softmax is undefined for unmasked NaN or +inf logits")
 
-    work = logits.astype(accumulation_dtype(logits.dtype), copy=False)
-    # Overflow in the shift yields -inf, whose exponential is the correct limit 0.
-    # "invalid" can only arise at masked entries, which are overwritten.
-    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        peak = np.max(work, axis=axis, keepdims=True, initial=-np.inf, where=support)
-        peak = np.where(peak == -np.inf, 0.0, peak)
-        probabilities = np.where(support, work - peak, -np.inf)
-        np.exp(probabilities, out=probabilities)
-        total = probabilities.sum(axis=axis, keepdims=True)
-        probabilities /= np.where(total == 0.0, 1.0, total)
-    return round_result(probabilities, logits.dtype, "softmax")
+    work = logits.astype(accumulation_dtype(logits.dtype), copy=True)
+    softmax_in_place(work, axis, None if mask is None else ~as_mask(mask))
+    return round_result(work, logits.dtype, "softmax")
 
 
 def dot_product_scores(
@@ -124,7 +116,7 @@ def dot_product_scores(
     """
     q = as_float_array(query, "query")
     k = as_float_array(key, "key")
-    dtype = require_same_dtype(query=q, key=k)
+    work_dtype = accumulation_dtype(require_same_dtype(query=q, key=k))
     for name, array in (("query", q), ("key", k)):
         if array.ndim < 2:
             raise ValueError(
@@ -140,21 +132,11 @@ def dot_product_scores(
     require_finite(q, "query")
     require_finite(k, "key")
 
-    if scale is None:
-        factor = 1.0 / math.sqrt(d_k)
-    else:
-        factor = float(scale)
-        if not (math.isfinite(factor) and factor > 0.0):
-            raise ValueError(f"scale must be positive and finite, got {scale}")
-
-    work_dtype = accumulation_dtype(dtype)
-    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        scores = np.matmul(
-            q.astype(work_dtype, copy=False),
-            np.swapaxes(k, -1, -2).astype(work_dtype, copy=False),
-        )
-        scores *= factor
-    return scores
+    return compute_scores(
+        q.astype(work_dtype, copy=False),
+        k.astype(work_dtype, copy=False),
+        scale_factor(scale, d_k),
+    )
 
 
 def scaled_dot_product_attention(
@@ -195,7 +177,7 @@ def scaled_dot_product_attention(
     ValueError
         For inconsistent shapes or NaN / infinite inputs, masked positions included.
     FloatingPointError
-        If finite inputs produce an unmasked score or an output that overflows.
+        If finite inputs produce an unmasked score that overflows the accumulation dtype.
 
     Notes
     -----
@@ -216,22 +198,83 @@ def scaled_dot_product_attention(
         )
     _broadcast_batch(query=q, key=k, value=v)
     require_finite(v, "value")
-
-    usable = np.isfinite(scores)
     if mask is not None:
-        mask = broadcast_mask(mask, scores.shape)
-        usable |= ~mask
+        broadcast_mask(mask, scores.shape)
+        mask = as_mask(mask)
+    return attend(scores, v.astype(scores.dtype, copy=False), mask, dtype)
+
+
+# The functions below hold the arithmetic shared by all mechanisms. They expect validated
+# operands in the accumulation dtype and are not part of the public interface.
+
+
+def scale_factor(scale: float | None, d_k: int) -> float:
+    """Return ``1 / sqrt(d_k)`` for ``None``, otherwise ``scale`` after validation."""
+    if scale is None:
+        return 1.0 / math.sqrt(d_k)
+    factor = float(scale)
+    if not (math.isfinite(factor) and factor > 0.0):
+        raise ValueError(f"scale must be positive and finite, got {scale}")
+    return factor
+
+
+def compute_scores(q: FloatArray, k: FloatArray, factor: float) -> FloatArray:
+    """Return ``factor * q k^T`` as a new array.
+
+    A factor below one is applied to the queries, so that the product cannot overflow
+    unless the scaled score does. A larger factor is applied to the product.
+    """
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        if factor < 1.0:
+            return np.matmul(q * factor, np.swapaxes(k, -1, -2))
+        scores = np.matmul(q, np.swapaxes(k, -1, -2))
+        if factor != 1.0:
+            scores *= factor
+    return scores
+
+
+def softmax_in_place(
+    work: FloatArray, axis: int, excluded: BoolArray | None = None
+) -> None:
+    """Overwrite ``work`` with its softmax over the entries not in ``excluded``.
+
+    ``excluded`` only needs to broadcast to ``work``. Excluded entries and ``-inf``
+    entries stay ``-inf`` under the shift, and their exponential is zero.
+    """
+    # Overflow in the shift yields -inf, whose exponential is the correct limit 0.
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        if excluded is not None:
+            np.copyto(work, -np.inf, where=excluded)
+        peak = np.max(work, axis=axis, keepdims=True, initial=-np.inf)
+        work -= np.where(peak == -np.inf, 0.0, peak)
+        np.exp(work, out=work)
+        total = work.sum(axis=axis, keepdims=True)
+        work /= np.where(total == 0.0, 1.0, total)
+
+
+def attend(
+    scores: FloatArray, v: FloatArray, mask: BoolArray | None, dtype: np.dtype
+) -> AttentionResult:
+    """Return ``softmax(scores) v`` rounded to ``dtype``. Overwrites ``scores``."""
+    excluded = None if mask is None else ~mask
+    usable = np.isfinite(scores)
+    if excluded is not None:
+        usable |= excluded
     if not usable.all():
         raise FloatingPointError(
             f"attention scores overflowed the range of {scores.dtype}"
         )
-
-    weights = softmax(scores, axis=-1, mask=mask)
+    del usable
+    softmax_in_place(scores, -1, excluded)
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        output = np.matmul(weights, v.astype(weights.dtype, copy=False))
+        output = np.matmul(scores, v)
+    # The exact output is a convex combination of the rows of v and hence bounded by the
+    # largest finite number. An infinity can only stem from weights summing to 1 + eps.
+    limit = np.finfo(output.dtype).max
+    np.clip(output, -limit, limit, out=output)
     return AttentionResult(
         output=round_result(output, dtype, "attention output"),
-        weights=round_result(weights, dtype, "attention weights"),
+        weights=round_result(scores, dtype, "attention weights"),
     )
 
 

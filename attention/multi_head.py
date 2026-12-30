@@ -2,31 +2,21 @@
 
 from __future__ import annotations
 
-import operator
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike
 
-from attention._numerics import FloatArray, require_same_dtype
+from attention._heads import (
+    default_head_dimensions,
+    layer_mask,
+    merge_heads,
+    split_heads,
+    validate_num_heads,
+)
+from attention._numerics import require_same_dtype
 from attention.functional import AttentionResult, scaled_dot_product_attention
-from attention.masking import causal_mask, combine_masks, expand_key_padding_mask
 from attention.projections import LinearProjection, QKVProjection
-
-
-def split_heads(x: FloatArray, num_heads: int) -> FloatArray:
-    """Return a view of ``(..., L, h * d)`` with shape ``(..., h, L, d)``."""
-    *leading, features = x.shape
-    return np.swapaxes(x.reshape(*leading, num_heads, features // num_heads), -2, -3)
-
-
-def merge_heads(x: FloatArray) -> FloatArray:
-    """Concatenate heads: map ``(..., h, L, d)`` to ``(..., L, h * d)``.
-
-    Inverse of :func:`split_heads`. Copies the data.
-    """
-    *batch, num_heads, length, features = x.shape
-    return np.swapaxes(x, -2, -3).reshape(*batch, length, num_heads * features)
 
 
 @dataclass(frozen=True, eq=False)
@@ -60,7 +50,7 @@ class MultiHeadAttention:
     causal: bool = False
 
     def __post_init__(self) -> None:
-        heads = _validate_num_heads(self.num_heads)
+        heads = validate_num_heads(self.num_heads)
         object.__setattr__(self, "num_heads", heads)
         require_same_dtype(
             projection=self.projection.query.weight,
@@ -110,14 +100,8 @@ class MultiHeadAttention:
         The Glorot limit is computed from the joint matrix of all heads, for example
         ``(d_model, h*d_k)`` for ``W_Q``, not from the slice of one head.
         """
-        heads = _validate_num_heads(num_heads)
-        if (d_k is None or d_v is None) and d_model % heads != 0:
-            raise ValueError(
-                f"d_model={d_model} is not divisible by num_heads={heads}; "
-                "specify d_k and d_v"
-            )
-        d_k = d_model // heads if d_k is None else d_k
-        d_v = d_model // heads if d_v is None else d_v
+        heads = validate_num_heads(num_heads)
+        d_k, d_v = default_head_dimensions(d_model, heads, d_k, d_v)
         projection = QKVProjection.initialize(
             d_model,
             d_model if d_source is None else d_source,
@@ -131,6 +115,11 @@ class MultiHeadAttention:
             heads * d_v, d_model, rng, bias=bias, dtype=dtype
         )
         return cls(projection, output_projection, heads, causal=causal)
+
+    @property
+    def num_parameters(self) -> int:
+        """Number of weights and biases."""
+        return self.projection.num_parameters + self.output_projection.num_parameters
 
     def __call__(
         self,
@@ -165,18 +154,14 @@ class MultiHeadAttention:
         ``O(B*h*(T*S + (T + S)*d) + B*T*d_out)``. For float16, the projections, the
         attention output and the layer output are each rounded to float16.
         """
-        if self.causal and source is not None:
-            raise ValueError("causal attention is only defined for self-attention")
         query, key, value = self.projection(x, x if source is None else source)
-        mask = combine_masks(
-            causal_mask(query.shape[-2]) if self.causal else None,
-            None
-            if key_padding_mask is None
-            else expand_key_padding_mask(key_padding_mask),
+        mask = layer_mask(
+            query.shape[-2],
+            self.causal,
+            source is not None,
+            key_padding_mask,
             attention_mask,
         )
-        if mask is not None and mask.ndim > 2:
-            mask = mask[..., np.newaxis, :, :]  # align batch axes; share across heads
         heads, weights = scaled_dot_product_attention(
             split_heads(query, self.num_heads),
             split_heads(key, self.num_heads),
@@ -184,11 +169,3 @@ class MultiHeadAttention:
             mask,
         )
         return AttentionResult(self.output_projection(merge_heads(heads)), weights)
-
-
-def _validate_num_heads(num_heads: int) -> int:
-    """Return ``num_heads`` as a positive ``int``."""
-    heads = operator.index(num_heads)
-    if heads < 1:
-        raise ValueError(f"num_heads must be positive, got {heads}")
-    return heads

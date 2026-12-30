@@ -7,6 +7,7 @@ from attention import (
     causal_mask,
     combine_masks,
     expand_key_padding_mask,
+    expand_query_padding_mask,
     padding_mask,
     scaled_dot_product_attention,
 )
@@ -97,3 +98,5 @@ def test_invalid_arguments_raise():
         combine_masks(causal_mask(3), causal_mask(4))
     with pytest.raises(ValueError, match=r"shape \(\.\.\., S\)"):
         expand_key_padding_mask(True)
+    with pytest.raises(ValueError, match=r"shape \(\.\.\., T\)"):
+        expand_query_padding_mask(True)

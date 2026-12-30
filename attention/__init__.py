@@ -11,6 +11,7 @@ from attention.masking import (
     causal_mask,
     combine_masks,
     expand_key_padding_mask,
+    expand_query_padding_mask,
     padding_mask,
 )
 from attention.multi_head import MultiHeadAttention
@@ -30,6 +31,7 @@ __all__ = [
     "combine_masks",
     "dot_product_scores",
     "expand_key_padding_mask",
+    "expand_query_padding_mask",
     "padding_mask",
     "scaled_dot_product_attention",
     "softmax",
