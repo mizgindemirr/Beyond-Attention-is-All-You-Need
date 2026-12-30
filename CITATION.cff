@@ -7,7 +7,7 @@ authors:
     given-names: Mizgin
 version: 1.0.0
 date-released: "2026-12-30"
-repository-code: "https://github.com/mizgindemirr/attention-from-scratch"
+repository-code: "https://github.com/mizgindemirr/Beyond-Attention-is-All-You-Need"
 license: MIT
 keywords:
   - attention

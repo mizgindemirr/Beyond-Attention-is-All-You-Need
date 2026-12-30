@@ -27,8 +27,8 @@ classifiers = [
 ]
 
 [project.urls]
-Repository = "https://github.com/mizgindemirr/attention-from-scratch"
-Changelog = "https://github.com/mizgindemirr/attention-from-scratch/blob/main/CHANGELOG.md"
+Repository = "https://github.com/mizgindemirr/Beyond-Attention-is-All-You-Need"
+Changelog = "https://github.com/mizgindemirr/Beyond-Attention-is-All-You-Need/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 test = ["pytest>=8"]

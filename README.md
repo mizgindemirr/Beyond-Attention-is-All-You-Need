@@ -29,14 +29,14 @@ inference engine or a language model. The library (`attention-from-scratch`) dep
 Python 3.10 or later and NumPy 1.26 or later are required. The package is not published on PyPI. Install the released version:
 
 ```
-python -m pip install https://github.com/mizgindemirr/attention-from-scratch/releases/download/v1.0.0/attention_from_scratch-1.0.0-py3-none-any.whl
+python -m pip install https://github.com/mizgindemirr/Beyond-Attention-is-All-You-Need/releases/download/v1.0.0/attention_from_scratch-1.0.0-py3-none-any.whl
 ```
 
 or work with a copy of this repository, which also contains the tests and experiments:
 
 ```
-git clone https://github.com/mizgindemirr/attention-from-scratch.git
-cd attention-from-scratch
+git clone https://github.com/mizgindemirr/Beyond-Attention-is-All-You-Need.git
+cd Beyond-Attention-is-All-You-Need
 python -m pip install .                  # library only
 python -m pip install -e ".[test]"       # with pytest
 python -m pip install -e ".[reference]"  # with pytest and PyTorch

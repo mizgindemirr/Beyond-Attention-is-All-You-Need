@@ -17,7 +17,7 @@ A NumPy reference implementation of attention, written to be read and verified. 
 * Every mechanism is compared with loops, central differences and, where a counterpart exists, PyTorch: at most 10.1 ε for the gradients in float64.
 * All 66 attention layers of the three pretrained models are reproduced with a median relative error of about 1e-6 in float32, including the gradients of the language-model loss and cached decoding.
 
-The full account is in the [final research report](https://github.com/mizgindemirr/attention-from-scratch/blob/v1.0.0/docs/final_research_report.md).
+The full account is in the [final research report](https://github.com/mizgindemirr/Beyond-Attention-is-All-You-Need/blob/v1.0.0/docs/final_research_report.md).
 
 ## Requirements
 
