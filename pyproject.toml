@@ -23,7 +23,7 @@ test = ["pytest>=8"]
 reference = ["pytest>=8", "torch>=2.1"]
 
 [tool.setuptools]
-packages = ["attention"]
+packages = ["attention", "attention.analysis"]
 
 [tool.setuptools.package-data]
 attention = ["py.typed"]
