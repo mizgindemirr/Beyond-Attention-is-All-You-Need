@@ -1,0 +1,2 @@
+cpu,logical_cpus,os,python,numpy,blas,blas_threads_requested,blas_threads_active,torch,transformers,tokenizers,safetensors,huggingface_hub,torch_threads,machine,seed
+AMD Ryzen 9 7900 12-Core Processor,24,Windows-11-10.0.26300-SP0,3.12.10,2.5.4,scipy-openblas 0.3.34.106.0,1,1,2.16.0,5.27.1,0.23.3,0.8.0,2.8.0,6,AMD64,2026

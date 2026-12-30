@@ -1,0 +1,4 @@
+model,repository,revision,license,type,parameters,layers,d_model,num_heads,num_kv_heads,d_k,rope_theta,qkv_bias,output_bias,context,tokenizer,vocabulary,stored_dtype
+gpt2,openai-community/gpt2,607a30d783dfa663caf39e06633721c8d4cfcd7e,MIT,gpt2,124439808,12,768,12,12,64,,True,True,1024,GPT2Tokenizer,50257,float32
+smollm2-135m,HuggingFaceTB/SmolLM2-135M,93efa2f097d58c2a74874c7e644dbc9b0cee75a2,Apache-2.0,llama,134515008,30,576,9,3,64,100000,False,False,8192,GPT2Tokenizer,49152,bfloat16
+qwen2.5-0.5b,Qwen/Qwen2.5-0.5B,060db6499f32faf8b98477b0a26969ef7d8b9987,Apache-2.0,qwen2,494032768,24,896,14,2,64,1000000,True,False,32768,Qwen2Tokenizer,151665,bfloat16
