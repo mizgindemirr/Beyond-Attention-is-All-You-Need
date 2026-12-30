@@ -111,19 +111,39 @@ All random numbers derive from seed 0.
 From the repository root, after installing the package:
 
 ```
-python -m experiments.architecture_comparison grid
-python -m experiments.architecture_comparison latency
-python -m experiments.sliding_window_analysis
+python experiments/scaling_analysis.py   # writes experiments/results/scaling_analysis*.csv
+python experiments/numerical_error.py    # writes experiments/results/numerical_error.csv
+python -m experiments.architecture_comparison grid     # about 6 minutes, up to 15 GiB of memory
+python -m experiments.architecture_comparison latency  # about 7 minutes
+python -m experiments.sliding_window_analysis          # about 3 minutes
 python -m experiments.head_analysis
-python -m experiments.backward_cost
-python -m experiments.blockwise_memory_scaling
-python -m experiments.block_size_analysis
-python -m experiments.recomputation_analysis
-python -m experiments.cache_benchmark
-python -m experiments.decoding_scaling
+python -m experiments.gradient_checking           # finite differences and precision
+python -m experiments.gradient_scaling            # the gradient experiments take seconds each
+python -m experiments.temperature_analysis
+python -m experiments.sequence_gradient_analysis
+python -m experiments.head_gradient_analysis
+python -m experiments.shared_kv_gradients
+python -m experiments.learning_experiment         # about 30 seconds
+python -m experiments.backward_cost               # timing, needs an idle machine
+python -m experiments.online_softmax_analysis
+python -m experiments.blockwise_validation        # about 30 seconds
+python -m experiments.blockwise_memory_scaling    # about 2 minutes, up to 5 GiB of memory, needs an idle machine
+python -m experiments.block_size_analysis         # about 3 minutes, needs an idle machine
+python -m experiments.recomputation_analysis      # about 1 minute, needs an idle machine
+python -m experiments.blockwise_learning          # about 2 minutes
+python -m experiments.cache_benchmark             # the cache experiments take 2 minutes together,
+python -m experiments.decoding_scaling            # need an idle machine and up to 3 GiB of memory
 python -m experiments.sliding_cache_analysis
 python -m experiments.cache_precision
 python -m experiments.cache_allocation
+python -m experiments.pretrained_common --download           # 1.8 GB of models, once
+python -m experiments.pretrained_common                      # needs the extra "pretrained", like all below
+python -m experiments.pretrained_reconstruction              # the pretrained experiments take one to three minutes each
+python -m experiments.pretrained_gradient_analysis           # and run the three models in parallel
+python -m experiments.pretrained_attention_analysis
+python -m experiments.pretrained_decoding_validation
+python -m experiments.pretrained_decoding_validation --latency   # needs an idle machine
+python -m experiments.head_ablation                          # about 20 minutes, up to 20 GB of memory
 ```
 
 Theoretical columns and head statistics are deterministic. Peak memory varies by a few

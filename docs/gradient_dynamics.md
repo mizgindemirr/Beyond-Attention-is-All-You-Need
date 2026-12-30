@@ -2,7 +2,8 @@
 
 Five controlled experiments on the gradients of attention. All weights and inputs are **random**. The
 results describe the attention function under stated distributions. They are not measurements of trained
-language models, in which queries, keys, values and upstream gradients are strongly dependent.
+language models, in which queries, keys, values and upstream gradients are strongly dependent. Such measurements are in
+[pretrained_model_analysis.md](pretrained_model_analysis.md#gradients).
 
 ## Common definitions
 
@@ -62,7 +63,7 @@ use the same arrays.
   71 % of the queries are saturated at $d_k = 1024$. A few queries whose two largest scores happen to be close
   receive very large gradients; most receive almost none. The spread over replicates grows accordingly.
 * "Unscaled attention has vanishing gradients" is therefore true for the typical query at large $d_k$, but not for the
-  norm of the whole gradient, and not at small $d_k$: for $d_k \le 32$ the unscaled Jacobian norm and all gradients are
+  norm of the whole gradient, and not at small $d_k$: for $d_k \le 64$ the unscaled Jacobian norm and all gradients are
   larger than with scaling.
 * $\lVert \bar V \rVert$ rises towards $\sqrt{64 \cdot 64} = 64$, its value for one-hot weights, because $\bar V = P^\top G$ no longer
   averages over queries.
@@ -213,7 +214,8 @@ Every layer is compared with a multi-head layer whose KV heads are explicit copi
 * For $r$ contributions of equal norm with mean cosine $c$, the norm of the sum is $\sqrt{r(1 + (r-1)c)}$ times that of one contribution.
 * **Independent query heads**: contributions are uncorrelated and accumulate like $\sqrt r$.
 * **Identical query heads** (equal $W_Q$ and $W_O$ blocks within a group): contributions are equal and accumulate like $r$. These are
-  the two extremes for non-negative correlation. Where a trained model lies between them was not measured.
+  the two extremes for non-negative correlation. Two pretrained models lie at or slightly below $\sqrt r$, see
+  [pretrained_model_analysis.md](pretrained_model_analysis.md#gradients).
 * For independent heads the norm of the whole gradient of $W_K$ does not depend on $g$ (about 305 for $h = 16$): fewer heads with larger
   gradients. The same total is spread over fewer parameters, so the gradient per parameter grows like $\sqrt r$.
 * The gradients of $W_Q$ equal those of the copied layer. Sharing changes only what happens to the KV gradients. After one gradient step

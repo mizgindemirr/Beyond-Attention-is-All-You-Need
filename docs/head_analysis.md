@@ -1,8 +1,8 @@
 # Attention Head Analysis
 
 `attention.analysis` computes descriptive statistics of attention weights $(\ldots, h, T, S)$. It is
-applied here to synthetic patterns and randomly initialised layers. **The values below are baselines of random
-weights and no evidence about trained models.**
+also applied to pretrained models in [head_specialization.md](head_specialization.md). **The values on this
+page are baselines of synthetic patterns and random weights and no evidence about trained models.**
 
 ## Definitions
 
