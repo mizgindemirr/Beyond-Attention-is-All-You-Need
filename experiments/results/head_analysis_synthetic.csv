@@ -1,0 +1,6 @@
+pattern,length,entropy,normalized_entropy,mean_cosine_similarity,max_cosine_similarity,effective_heads,mean_js_divergence,effective_rank,stable_rank
+identical_identity,32,0,0,1,1,1,0,32,32
+identical_uniform,32,3.465735903,1,1,1,1,0,1,1
+distinct_shifts,32,0,0,0,0,4,0.6931471806,32,32
+two_pairs,32,0,0,0.3333333333,1,2,0.4620981204,32,32
+identity_and_uniform,32,1.732867951,0.5,0.4511844635,1,1.968830606,0.4154189471,16.5,16.5

@@ -1,0 +1,4 @@
+num_heads,num_kv_heads,reason
+4,8,num_kv_heads does not divide num_heads
+4,16,num_kv_heads does not divide num_heads
+8,16,num_kv_heads does not divide num_heads
