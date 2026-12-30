@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -27,6 +27,9 @@ from attention.backward.scaled_dot_product import (
 from attention.backward.sliding_window import SlidingWindowContext
 from attention.functional import AttentionResult
 from attention.projections import LinearProjection
+
+if TYPE_CHECKING:
+    from attention.backward.blockwise import BlockwiseContext
 
 
 @dataclass(frozen=True, eq=False)
@@ -55,7 +58,7 @@ class LayerContext:
     key: LinearProjection
     value: LinearProjection
     output: LinearProjection | None
-    attention: AttentionContext | SlidingWindowContext
+    attention: AttentionContext | SlidingWindowContext | BlockwiseContext
     heads: FloatArray
 
     @property
@@ -70,7 +73,9 @@ class LayerContext:
         For float32 and float64 this includes the attention weights that the forward pass
         returns as well.
         """
-        return self.attention.nbytes + (0 if self.output is None else self.heads.nbytes)
+        # A blockwise context already contains the head outputs, for float16 unrounded.
+        counted = self.output is None or getattr(self.attention, "output", None) is self.heads
+        return self.attention.nbytes + (0 if counted else self.heads.nbytes)
 
 
 class LayerGradients(NamedTuple):

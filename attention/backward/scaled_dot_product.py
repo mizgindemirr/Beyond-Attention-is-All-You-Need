@@ -83,14 +83,15 @@ class AttentionGradients(NamedTuple):
     ``query``, ``key`` and ``value`` have the shapes of the operands. ``scores`` belongs to
     the scaled scores, the input of the softmax, and ``weights`` to its output; both have
     the shape of the weights. ``weights`` treats every entry as an independent variable,
-    so it is in general non-zero at masked positions; ``scores`` is zero there.
+    so it is in general non-zero at masked positions; ``scores`` is zero there. Both are
+    ``None`` if a blockwise backward pass did not assemble them.
     """
 
     query: FloatArray
     key: FloatArray
     value: FloatArray
-    scores: FloatArray
-    weights: FloatArray
+    scores: FloatArray | None
+    weights: FloatArray | None
 
 
 def scaled_dot_product_attention_forward(
@@ -183,7 +184,7 @@ def round_gradients(gradients: AttentionGradients, dtype: np.dtype) -> Attention
     """Round every field to ``dtype`` and reject non-finite values."""
     return AttentionGradients(
         *(
-            round_gradient(array, dtype, name)
+            None if array is None else round_gradient(array, dtype, name)
             for name, array in gradients._asdict().items()
         )
     )

@@ -13,6 +13,13 @@ automatic differentiation: each backward pass is an explicit formula, derived in
 """
 
 from attention.backward._layers import LayerContext, LayerGradients
+from attention.backward.blockwise import (
+    BlockwiseContext,
+    blockwise_attention_backward,
+    blockwise_attention_forward,
+    blockwise_layer_backward,
+    blockwise_layer_forward,
+)
 from attention.backward.checking import (
     GradientError,
     compare_gradients,
@@ -62,6 +69,7 @@ from attention.backward.softmax import softmax_backward, softmax_jacobian, softm
 __all__ = [
     "AttentionContext",
     "AttentionGradients",
+    "BlockwiseContext",
     "GradientError",
     "LayerContext",
     "LayerGradients",
@@ -69,6 +77,10 @@ __all__ = [
     "ParameterGradients",
     "QKVGradients",
     "SlidingWindowContext",
+    "blockwise_attention_backward",
+    "blockwise_attention_forward",
+    "blockwise_layer_backward",
+    "blockwise_layer_forward",
     "compare_gradients",
     "cross_attention_forward",
     "grouped_query_attention_backward",
