@@ -86,7 +86,9 @@ multiplication, so $K$, $V$ and their gradients exist once per key/value head.
 $\partial L/\partial K$, $\partial L/\partial V$ by the same functions as for dense layers. They need no $T \times S$ array.
 
 **Analysis mode.** `return_score_gradients=True` assembles the dense matrices $\partial L/\partial Z$ and
-$\partial L/\partial P$. They take $2 T S$ elements per head, which is the memory that the method avoids.
+$\partial L/\partial P$. They take $2 T S$ elements per head, which is the memory that the method avoids. In blocks that
+the mask removes entirely, $\partial L/\partial P$ is left at zero, whereas the dense backward pass returns $G V^\top$ there; no other gradient depends on
+these entries.
 
 ## Operations
 
@@ -171,7 +173,7 @@ masked rows and blocks), score scales (0.01, 1, 10) and dtypes. Largest values; 
 The errors of blockwise and dense evaluation against float64 are of equal size. Rows without keys are not compared with PyTorch, which returns NaN for them.
 
 Central differences ($h = 10^{-5}$, float64) for all inputs and parameters of eight layer configurations and four block sizes: the largest normalised error is
-3.3e-10, the largest absolute error 2.6e-9, and the largest value of $1 - \cos$ is $1.1e-16$ (256 gradients).
+3.3e-10, the largest absolute error 2.6e-9, and every cosine similarity is 1 to the ten digits of the CSV file (256 gradients).
 
 `tests/test_blockwise_backward.py` compares all layers with the dense backward pass for block sizes that divide
 the lengths, do not divide them, exceed them, or are one. `tests/test_blockwise_reference.py` compares with

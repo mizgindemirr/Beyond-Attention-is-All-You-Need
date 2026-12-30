@@ -41,8 +41,8 @@ The first $L$ of $C$ slots are in use. $L$ is the *length*, $C$ the *capacity*.
 **Heads.** Multi-query and grouped-query layers store $g < h$ heads. Nothing is replicated when they are used: the $r = h/g$ query heads of a group are
 evaluated as $r m$ queries of one matrix product.
 
-**Failures.** All arguments are checked before anything is written. If a later stage of a decoding step fails, for example by overflow, the cache is
-restored to its state before the call.
+**Failures.** All arguments are checked before anything is written. If a later stage of a decoding step fails, for example by overflow, the cache
+keeps the tokens, the length and the positions it had before the call. A buffer that grew during the call keeps its new capacity.
 
 ## Growth
 
@@ -104,7 +104,7 @@ query whose keys are all masked returns zero, as in all layers of this package.
 ## Precision
 
 The cache has its own dtype. `new_cache(dtype=np.float16)` for a float32 layer rounds every key and value once when it is stored; scores, softmax and output are
-computed in float32. Values above 65504 raise `FloatingPointError` instead of becoming infinite. The consequences are analysed in
+computed in float32. Values that round to more than 65504, i.e. from 65520 on, raise `FloatingPointError` instead of becoming infinite. The consequences are analysed in
 [cache_benchmark_results.md](cache_benchmark_results.md#precision).
 
 ## Not implemented

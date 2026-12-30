@@ -104,8 +104,8 @@ distribution. The gradient vanishes for a one-hot distribution and if all attend
 | $P$, unrounded | $\bar V$, $\bar Z$ | $BTS$ | the returned weights; a separate float32 array for float16 |
 | $s$ | $\bar Q$, $\bar K$ | scalar | |
 
-Neither $Z$, $Y$ nor the mask is stored. $P$ dominates for long sequences. The weights could be recomputed
-from $Q$ and $K$ at the cost of another forward pass; this is not implemented. `context.nbytes` reports
+Neither $Z$, $Y$ nor the mask is stored. $P$ dominates for long sequences. The blockwise backward pass
+recomputes the weights from $Q$ and $K$ instead, see [memory_efficient_backward.md](memory_efficient_backward.md). `context.nbytes` reports
 the size. Because the arrays are references, the caller must not modify them in place between the
 passes. Calling the ordinary functions creates no context.
 

@@ -350,8 +350,10 @@ def attention_cost(
         output_bytes=outputs * item,
         score_bytes=block * item,
         probability_bytes=block * item,
-        # The last term is the check of the finished output.
-        forward_auxiliary_bytes=statistics + max(forward_block, outputs),
+        # The operands are checked before anything is allocated, the output at the end.
+        forward_auxiliary_bytes=max(
+            statistics + max(forward_block, outputs), queries, keys, values
+        ),
         saved_bytes=inputs + outputs * item + statistics,
         gradient_bytes=inputs,
         backward_auxiliary_bytes=max(backward_block, queries, keys, values),

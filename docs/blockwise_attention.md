@@ -44,6 +44,7 @@ once would save $2 d_v$ operations per query and key block; FlashAttention-2 doe
 | scaled queries, contribution $E V_J$ | $b_q d_k$, $b_q d_v$ |
 | statistics of all queries | $2T$ |
 | output | $T d_v$ |
+| finiteness checks of the operands and the output, one at a time | $T d_k$, $S d_k$, $S d_v$, $T d_v$ bytes |
 
 No term contains $T S$. A test measures the peak for $T = 4096$ and requires it to be below $T^2 / 8$ bytes, an eighth of a
 boolean mask. The complete formulas and measurements are in [memory_scaling_analysis.md](memory_scaling_analysis.md).

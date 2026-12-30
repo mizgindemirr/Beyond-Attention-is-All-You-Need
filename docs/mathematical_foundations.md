@@ -195,8 +195,8 @@ Scaled attention shows no dependence on $d_k$ within the replicate scatter: vari
 
 * The score variances agree with $1$ and $d_k$.
 * The scaled entropy of 3.69 is close to the large-$n$ value $\ln 64 - 1/2 = 3.66$.
-* The i.i.d. normal reference describes the unscaled weights well. The clearest deviation is
-  the entropy at $d_k = 16$, about 4.6 standard errors above the reference. It is expected:
+* The i.i.d. normal reference describes the unscaled weights well. The clearest deviations
+  occur at $d_k = 16$: the median Jacobian norm is 6.4 standard errors below and the entropy 4.6 above the reference. They are expected:
   $\lVert q \rVert^2$ still fluctuates appreciably at small $d_k$.
 * The mean unscaled Jacobian norm falls by a factor of 1.77 between $d_k = 256$ and $1024$,
   a local exponent of $-0.41$. Times $\sqrt{d_k}$ it rises from 1.17 at $d_k = 16$ to 2.21

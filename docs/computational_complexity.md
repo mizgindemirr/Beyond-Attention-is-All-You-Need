@@ -41,7 +41,8 @@ window is about $W / T$.
 ### Blockwise evaluation
 
 All formulas above describe dense evaluation, where scores and weights exist as complete arrays. Blockwise evaluation needs
-$O(b_q b_k + (b_q + b_k) d + T)$ memory instead of $O(TS)$ for the same function and does **not** reduce the quadratic number of operations.
+$O(b_q b_k + (b_q + b_k) d + T)$ elements and boolean arrays of $O((T + S) d)$ bytes for the finiteness checks, instead of $O(TS)$ memory, for the
+same function. It does **not** reduce the quadratic number of operations.
 Formulas for both, separated by tensor, and measurements are in [memory_scaling_analysis.md](memory_scaling_analysis.md).
 
 ### Autoregressive decoding

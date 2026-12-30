@@ -92,6 +92,7 @@ is that of the query bias.
 | Comparison | float32, max. abs. | in $\varepsilon$ | float64, max. abs. | in $\varepsilon$ |
 |---|---|---|---|---|
 | Softmax | 1.2e-07 | 2.2 | 1.5e-16 | 2.0 |
+| Softmax, logits of standard deviation 10 | 3.9e-07 | 10.4 | 3.6e-16 | 5.2 |
 | Scaled dot-product attention, $T, S = 48, 96$ | 3.6e-07 | 4.4 | 7.8e-16 | 5.1 |
 | Self-attention, causal, padded | 1.0e-06 | 2.1 | 1.8e-15 | 2.0 |
 | Cross-attention | 6.0e-07 | 3.7 | 1.2e-15 | 10.1 |
@@ -103,7 +104,8 @@ is that of the query bias.
 | Multi-query, cross, explicit expansion | 2.9e-06 | 8.7 | 3.6e-15 | 6.9 |
 
 Every row covers the gradients of the inputs and of all parameters. The absolute differences are larger where the gradients are larger;
-in units of $\varepsilon$ they do not exceed 10.1 anywhere.
+in units of $\varepsilon$ they do not exceed 10.4 anywhere. The largest value stems from the rounding of the reference: against a float64
+evaluation, the float32 result of this package deviates by 0.8 $\varepsilon$ and that of PyTorch by 10.3 $\varepsilon$.
 
 * **Fully masked queries.** PyTorch returns NaN for such rows. The composed reference computes them without a mask and multiplies
   by zero; the native modules are compared without empty rows.

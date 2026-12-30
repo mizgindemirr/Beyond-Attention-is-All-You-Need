@@ -69,7 +69,7 @@ Validation accuracy in percent during training, mean over seeds:
 ## Interpretation
 
 * **The gradients train the layers.** All three fully connected variants go from chance to at least 99.99 % on unseen sequences.
-* **The solution is retrieval, not memorisation.** Held-out pairs are answered with at least 99.4 % accuracy, although their combination never occurred. If
+* **The solution is retrieval, not memorisation.** Held-out pairs are answered with at least 99.4 % accuracy on average over the seeds, although their combination never occurred. If
   the query is redirected, the answer follows the new key; agreement with the old label drops to 12 %, the rate at which two independent
   values coincide. The held-out accuracy is slightly lower than on validation data, so a weak prior against the
   missing combinations was learned.

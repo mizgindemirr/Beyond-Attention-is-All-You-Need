@@ -14,19 +14,19 @@ $d = 256$, $h = 8$, 64 new tokens after a prompt. All methods return the same ou
 | Prompt | Method | Prefill, ms | Decoding, ms | Tokens/s | Speed-up | Ratio of operations | Peak, MiB | Cache, MiB |
 |---|---|---|---|---|---|---|---|---|
 | 256 | full prefix | 3.1 | 231 | 277 | 1 | 1 | 5.27 | 0 |
-| 256 | last query | 3.14 | 42.4 | 1,510 | 5.45 | 3.15 | 0.734 | 0 |
+| 256 | last query | 3.14 | 42.4 | 1,511 | 5.45 | 3.15 | 0.734 | 0 |
 | 256 | cached | 3.32 | 6.31 | 10,147 | 36.6 | 289 | 0.039 | 0.625 |
-| 256 | cached, $m = 8$ | 3.17 | 1.59 | 40,309 | 145 | 288 | 0.147 | 0.625 |
+| 256 | cached, $m = 8$ | 3.17 | 1.59 | 40,310 | 145 | 288 | 0.147 | 0.625 |
 | 1024 | full prefix | 38.9 | 2,735 | 23 | 1 | 1 | 50.6 | 0 |
 | 1024 | last query | 39.3 | 154 | 416 | 17.8 | 6.26 | 2.44 | 0 |
-| 1024 | cached | 37.3 | 8.38 | 7,634 | 326 | 1,057 | 0.083 | 2.12 |
+| 1024 | cached | 37.3 | 8.38 | 7,635 | 326 | 1,057 | 0.083 | 2.12 |
 | 1024 | cached, $m = 8$ | 36.9 | 3.44 | 18,631 | 796 | 1,054 | 0.380 | 2.12 |
 
 * **The cache saves more than unnecessary queries.** Evaluating only the last query already makes decoding 5.45 and 17.8 times faster than evaluating the whole layer. Storing the keys and values
   gives another factor of 6.72 and 18.4. This part is the repeated projection of old tokens with its validation and temporary arrays.
 * **The speed-up grows with the context**, from 36.6 at 256 to 326 at 1024 prompt tokens, because the uncached cost is quadratic. It is far below the ratio of the operations (289 and 1,057),
   because at this size a cached step consists mostly of fixed overhead.
-* **Prefill is not accelerated.** Its latency agrees with that of the layer within 7 %. The cache only helps afterwards.
+* **Prefill is not accelerated.** Its latency agrees with that of the layer within 8 %. The cache only helps afterwards.
 * **Chunks** of eight tokens have a 2.4 to 4.0 times higher throughput than single tokens, because the overhead is shared and matrix products replace matrix-vector products. A generating model cannot use this: the next token is unknown.
 * **Errors.** The outputs differ from one evaluation of the sequence by at most 3.9e-7. The normalised error against float64 is 2.8e-7 to 3.0e-7 for every method, so the cache does not add an error of its own.
 
@@ -50,21 +50,21 @@ $d = 512$, $h = 16$, one token at a fixed context $L$, capacity $2L$. Measured t
 
 | $L$ | $g$ | Parameters | Cache, MiB | Allocated, MiB | Median, ms | P95, ms | Tokens/s | Operations, M | Traffic, GB/s |
 |---|---|---|---|---|---|---|---|---|---|
-| 1024 | 16 | 1,048,576 | 4 | 8 | 0.259 | 0.486 | 3,853 | 4.28 | 16.2 |
-| 1024 | 8 | 786,432 | 2 | 4 | 0.265 | 0.445 | 3,772 | 3.75 | 7.91 |
+| 1024 | 16 | 1,048,576 | 4 | 8 | 0.259 | 0.486 | 3,854 | 4.28 | 16.2 |
+| 1024 | 8 | 786,432 | 2 | 4 | 0.265 | 0.445 | 3,773 | 3.75 | 7.91 |
 | 1024 | 4 | 655,360 | 1 | 2 | 0.202 | 0.302 | 4,944 | 3.49 | 5.18 |
-| 1024 | 2 | 589,824 | 0.500 | 1 | 0.178 | 0.262 | 5,633 | 3.36 | 2.95 |
-| 1024 | 1 | 557,056 | 0.250 | 0.500 | 0.160 | 0.243 | 6,255 | 3.29 | 1.64 |
-| 4096 | 16 | 1,048,576 | 16 | 32 | 0.586 | 0.641 | 1,706 | 10.8 | 28.6 |
+| 1024 | 2 | 589,824 | 0.500 | 1 | 0.178 | 0.262 | 5,634 | 3.36 | 2.95 |
+| 1024 | 1 | 557,056 | 0.250 | 0.500 | 0.160 | 0.243 | 6,256 | 3.29 | 1.64 |
+| 4096 | 16 | 1,048,576 | 16 | 32 | 0.586 | 0.641 | 1,707 | 10.8 | 28.6 |
 | 4096 | 8 | 786,432 | 8 | 16 | 0.751 | 0.811 | 1,332 | 10.3 | 11.2 |
 | 4096 | 4 | 655,360 | 4 | 8 | 0.506 | 0.543 | 1,976 | 10 | 8.29 |
 | 4096 | 2 | 589,824 | 2 | 4 | 0.446 | 0.476 | 2,241 | 9.9 | 4.7 |
 | 4096 | 1 | 557,056 | 1 | 2 | 0.359 | 0.378 | 2,782 | 9.83 | 2.92 |
 | 16384 | 16 | 1,048,576 | 64 | 128 | 2.16 | 2.5 | 462 | 37 | 31 |
-| 16384 | 8 | 786,432 | 32 | 64 | 3.61 | 3.81 | 276 | 36.4 | 9.29 |
-| 16384 | 4 | 655,360 | 16 | 32 | 2.19 | 2.29 | 455 | 36.2 | 7.65 |
+| 16384 | 8 | 786,432 | 32 | 64 | 3.61 | 3.81 | 277 | 36.4 | 9.29 |
+| 16384 | 4 | 655,360 | 16 | 32 | 2.19 | 2.29 | 456 | 36.2 | 7.65 |
 | 16384 | 2 | 589,824 | 8 | 16 | 1.52 | 1.6 | 656 | 36 | 5.5 |
-| 16384 | 1 | 557,056 | 4 | 8 | 1.22 | 1.31 | 816 | 36 | 3.43 |
+| 16384 | 1 | 557,056 | 4 | 8 | 1.22 | 1.31 | 817 | 36 | 3.43 |
 
 * **Memory** falls exactly by $h/g$.
 * **Latency** falls far less: multi-query attention stores one sixteenth and takes 57 % of the time of multi-head attention at $L = 16384$. The scores, the softmax and the products with $V$ still exist once
@@ -112,7 +112,7 @@ Exponents $a$ of $\text{cost} \propto L^a$ for $L \ge 1024$:
 | full prefix, blockwise | 5 | 1.83 | 0.98 | 1.74 |
 
 * A cached step is **not constant**: from $L = 1024$ to 16384 it becomes 8.0 times slower. The exponent is below one because of the constant overhead.
-* Latencies without a cache grow linearly for the last query and quadratically for the whole layer. At $L = 8192$, the cache is 3,454 times faster than evaluating the whole layer, and 28 times faster than evaluating the last query.
+* Latencies without a cache grow linearly for the last query and quadratically for the whole layer. At $L = 8192$, the cache is 3,455 times faster than evaluating the whole layer, and 28 times faster than evaluating the last query.
 * **Blockwise evaluation helps prefill.** *Full prefix* is also the cost of a prefill. At $L = 8192$, blocks reduce its peak from 2,712 to 50.5 MiB and its latency from 2.43 to 0.89 s.
 * **It does not help single-token steps.** The step is 2.8 times slower at $L = 16384$. It saves 0.6 MiB of temporary memory next to a cache of 32 MiB.
 
@@ -172,7 +172,7 @@ $d = 256$, $h = 8$, parameters and inputs representable in float16. Error of 16 
 | float32 | float16 | 3.1e-4 | 2.1e-4 | 1.3e-4 | 4 | 3.82 | 4.14 |
 | float16 | float16 | 4.7e-4 | 4.2e-4 | 3.8e-4 | 4 | 4.12 | 4.13 |
 
-* **float32** storage has no visible effect. A float32 layer has an error of about 4e-7, most of it from arithmetic: a float64 layer with a float32 cache is ten times better.
+* **float32** storage has no visible effect. A float32 layer has an error of about 4e-7, most of it from arithmetic: a float64 layer with a float32 cache is 12 to 26 times better, depending on the length.
 * **float16 storage dominates the error.** A float32 and a float64 layer have the same error with a float16 cache. It is 303 to 724 times larger than with float32, of the order of the rounding error $2^{-11} \approx 4.9 \cdot 10^{-4}$, and does not grow with the length in this range.
 * **Memory** halves, but **latency** rises 8 times at $L = 4096$. NumPy converts float16 in software, and the whole cache is widened in every step, which also needs 4.1 MiB of temporary memory. Hardware with native float16 arithmetic behaves differently.
 * A complete float16 layer is worse than a float32 layer with a float16 cache, since its queries and outputs are rounded as well.

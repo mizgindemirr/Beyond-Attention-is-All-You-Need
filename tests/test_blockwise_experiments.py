@@ -85,6 +85,18 @@ def test_theoretical_memory_matches_the_measurement(blocks, kv_heads, rng):
         assert 0.98 * expected <= use.peak <= 1.01 * expected + buffers
 
 
+def test_finiteness_checks_dominate_for_many_keys(rng):
+    # One boolean per element of the largest operand, more than two small blocks need.
+    q = rng.normal(size=(4, 32)).astype(np.float32)
+    k, v = rng.normal(size=(2, 100_000, 32)).astype(np.float32)
+    _, use = measure_memory(
+        lambda: blockwise_attention_forward(q, k, v, query_block_size=4, key_block_size=16)
+    )
+    cost = attention_cost(4, 100_000, 32, 32, blocks=(4, 16))
+    assert cost.forward_auxiliary_bytes == k.size
+    assert use.peak == pytest.approx(k.size, rel=0.01)
+
+
 def test_invalid_cost_arguments():
     with pytest.raises(ValueError, match="float16"):
         attention_cost(4, 4, 2, 2, dtype="float16")

@@ -383,7 +383,7 @@ def test_values_at_the_dtype_limit_do_not_overflow(dtype, sign):
     limit = sign * np.finfo(dtype).max
     for s in range(1, 40):
         query, key, _ = random_qkv(seed=s, s=s, dtype=dtype)
-        output = scaled_dot_product_attention(query, key, np.full((s, 2), limit)).output
+        output = scaled_dot_product_attention(query, key, np.full((s, 2), limit, dtype)).output
         np.testing.assert_allclose(output, limit, rtol=8 * np.finfo(dtype).eps)
 
 

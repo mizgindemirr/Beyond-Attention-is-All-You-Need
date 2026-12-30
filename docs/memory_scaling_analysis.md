@@ -15,7 +15,7 @@ projections, one head, batch size one and float32 unless stated otherwise. $d = 
   1,284 to 5.14 MiB and the backward peak from 3,072 to 13 MiB.
 * The number of operations remains quadratic. Measured latencies grow like $T^{ 1.99 }$ (forward) and $T^{ 1.99 }$ (backward).
 * Recomputing the weights adds 25 % to the operations of the backward pass.
-* Whether blockwise attention is faster depends on the problem. On this machine, with $d = 64$ and blocks of 256, it was for $T \ge 2048$. With $d = 256$ and
+* Whether blockwise attention is faster depends on the problem. On this machine, with $d = 64$ and blocks of 256, the break-even length lies between about 1024 and 2048; two experiments disagree at 1024. With $d = 256$ and
   $T = 2048$, with short sequences and with small blocks, dense attention is faster.
 * No block size is best for all lengths and widths.
 
@@ -30,18 +30,20 @@ $b_q$ and $b_k$ the block sizes.
 | Output tensor | $w T d_v$ | the same |
 | Scores | $w T S$ | $w b_q b_k$ |
 | Probabilities | in the buffer of the scores | in the buffer of the scores |
-| Forward auxiliary | $w T S + T S$ | $2 w T + \max\{ w b_q b_k + \max(b_q b_k, \, w b_q d_k, \, w b_q d_v), \; T d_v \}$ |
+| Forward auxiliary | $w T S + T S$ | $2 w T + \max\{ w b_q b_k + \max(b_q b_k, \, w b_q d_k, \, w b_q d_v), \; T d_v \}$, at least $\max\{T d_k, S d_k, S d_v\}$ |
 | Saved for the backward pass | input $+ \; w T S$ | input $+ \; w T d_v + 2 w T$ |
 | Gradients | $w (T d_k + S d_k + S d_v)$ | the same |
-| Backward auxiliary | $\approx 3 w T S$ | $\max\{ 2 w b_q b_k, \; w (b_q b_k + b_q d_k + b_k d_k), \; w (b_q b_k + b_k d_v), \; T d_k, \; S d_k, \; S d_v \}$ |
+| Backward auxiliary | $\approx 3 w T S$ minus the gradients | $\max\{ 2 w b_q b_k, \; w (b_q b_k + b_q d_k + b_k d_k), \; w (b_q b_k + b_k d_v), \; T d_k, \; S d_k, \; S d_v \}$ |
 | Forward operations | $(2 d_k + 2 d_v + 5) \, T S$ | $+ \; (2 d_v + 7) \, T \lceil S / b_k \rceil$ |
 | Backward operations | $(4 d_k + 4 d_v + 5) \, T S$ | $(6 d_k + 4 d_v + 5) \, T S \; +$ accumulation |
 
-Terms without $w$ are boolean arrays of the overflow checks. The term $2 w T$ holds the maximum and the sum per query. Causal
+Terms without $w$ are boolean arrays of the finiteness checks of the operands, the scores and the results. The term $2 w T$ holds the maximum and the sum per query. Causal
 blockwise attention adds a boolean mask of $b_q b_k$ elements per block and scores about half of the pairs. A dense causal mask has $T^2$
 bytes and is an *input* of dense attention, not contained in the table.
 
-For fixed block sizes the auxiliary memory is $O(b_q b_k + (b_q + b_k) d + T)$. If $b_q b_k$ exceeds $T d$, the blocks and not the
+For fixed block sizes the auxiliary memory is $O(b_q b_k + (b_q + b_k) d + T)$ elements plus $O((T + S) d)$ bytes for the checks. The latter are at
+most a quarter of the float32 operands, but they dominate if $S d_k$ is much larger than a block: for $T = 64$, $S = 16000$, $d_k = 256$, $d_v = 1$ and blocks of
+16, the forward pass needs 4.1 MB, the size of the check of the keys, and not 18 KB. If $b_q b_k$ exceeds $T d$, the blocks and not the
 operands determine the peak, and nothing is gained by blocks larger than the sequences.
 
 **Dense user masks.** An `attention_mask` of shape $(T, S)$ takes $TS$ bytes, a quarter of a float32 score matrix, before attention starts.
@@ -128,7 +130,7 @@ Exponents $a$ of $y \propto T^a$, fitted for $T \ge 1024$:
   term $b_q b_k$ is still visible.
 * The latency of both is quadratic. **The advantage of blockwise attention is memory, not complexity.**
 * Causal block skipping halves operations and time compared with the unmasked blockwise evaluation for long sequences.
-* For $d = 64$, blockwise attention with blocks of 256 is faster than dense attention from $T \approx 2048$ although it performs more operations. A
+* For $d = 64$, blockwise attention with blocks of 256 breaks even with dense attention between $T \approx 1024$ and 2048 and is faster beyond, although it performs more operations. A
   plausible explanation is that one block of scores (256 KiB) fits into the L2 cache (1 MiB per core), while the dense matrices are
   streamed from main memory and newly allocated in each call. This is an interpretation; neither cache misses nor page faults were
   measured.
@@ -156,7 +158,7 @@ methods need, scale with $d$. The latency advantage disappears as well: for $d =
 ## Numerical agreement
 
 Largest normalised difference between blockwise and dense results in the runs above: 2.9e-7 for the output, 3.6e-7 for the gradients.
-All gradients have a cosine similarity of one up to rounding ($1 - \cos \le$ 1.1e-16). Validation in all precisions is described in
+All gradients have a cosine similarity of 1 to the ten digits stored in the CSV files. Validation in all precisions is described in
 [memory_efficient_backward.md](memory_efficient_backward.md#validation).
 
 ## Block sizes
@@ -252,7 +254,7 @@ $T = 4096$, $d = 64$; dense: 219 ms, 257 MiB
 * **Asymmetry.** Wide blocks ($b_q < b_k$) are faster than the transposed tall ones in 44 of 51 pairs; the latency ratio tall to wide lies between 0.97 and 1.14. Wide blocks need fewer rescalings of the output, one per key block.
 * **Cache.** Blocks above 512 × 512 (1 MiB of scores) are not faster than smaller ones for $T = 4096$. This is consistent with a limit set by the L2 cache but
   does not prove it. Among blocks of at least 256 × 256 the latencies
-  differ by about 10 %, which is the size of the scatter between runs.
+  differ by 5 to 14 %, which is the size of the scatter between runs.
 * **Numerical error.** Between 1.0e-7 and 3.2e-7 (largest normalised gradient difference from dense attention) without a trend that would matter for
   the choice of the block size.
 * **Recomputation** of the weights takes 22 to 39 % of the backward latency.
@@ -302,7 +304,7 @@ that covers everything: only the storage of the weights is removed. `blockwise` 
   creates complete matrices. The large reduction requires recomputation **and** tiling.
 * The operations of the backward pass increase by 25 %. The measured overhead of `recompute` is smaller for most lengths, 1 % to 37 % without a mask.
   Matrix products, which make up most of the additional operations, are fast compared with the elementwise steps.
-* Recomputation is worthwhile if memory limits the length or batch size, or if tiling makes the step faster. For short sequences ($T \le 1024$ without a mask) dense
+* Recomputation is worthwhile if memory limits the length or batch size, or if tiling makes the step faster. For short sequences ($T < 1024$ without a mask) dense
   attention is faster and its memory is small, so storing the weights is the better choice.
 * A dense implementation could use less memory than this one: its backward pass returns the gradients of scores and weights and needs three arrays of
   $TS$ elements at its peak. One array could be avoided by working in place. The quadratic growth would remain.
@@ -314,7 +316,7 @@ that covers everything: only the storage of the weights is removed. `blockwise` 
 | Function | equal to dense attention | a different one: each query sees at most $W$ keys |
 | Output difference from dense attention, causal, $T = 4096$ | 3.0e-7 (rounding) | 2.00 |
 | Operations | $O(T S d)$ | $O(T W d)$ |
-| Additional memory | $O(b_q b_k + T)$ | $O(T W)$ |
+| Additional memory for fixed $d$ | $O(b_q b_k + T + S)$ | $O(T W)$ |
 
 The difference is the relative Frobenius norm for random inputs. Blockwise attention changes the *order* of the computation, a sliding window changes the
 *context*. The second saves time as well, at the price of information that lies outside of the window.

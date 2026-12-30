@@ -17,7 +17,7 @@ Theory first, with the assumptions stated; measurements are in [cache_benchmark_
 | Prefill of $T$ tokens | $2BTP + BhT^2(4d/h + 5)$ | $O(T d^2 + T^2 d)$ |
 | One token at length $L$, cached | $2BP + BhL(4d/h + 5)$ | $O(d^2 + L d)$ |
 | Chunk of $m$ tokens that ends at length $L$, cached | $2BmP + BhmL(4d/h + 5)$ | $O(m d^2 + m L d)$ |
-| One token at length $L$, last query only, keys and values projected again | cached $+\, 4B(L-1) \cdot 2 d^2 g/h$ | $O(L d^2)$ |
+| One token at length $L$, last query only, keys and values projected again | cached $+\, 4B(L-1) \, d^2 g/h$ | $O(L d^2)$ |
 | One token at length $L$, whole layer evaluated again | $2BLP + BhL^2(4d/h + 5)$ | $O(L d^2 + L^2 d)$ |
 | One token, sliding window $w$, cached | $2BP + Bh\min(L, w)(4d/h + 5)$ | $O(d^2 + w d)$ |
 
