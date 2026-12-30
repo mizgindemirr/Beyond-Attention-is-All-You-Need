@@ -17,6 +17,14 @@ from attention.masking import (
 )
 from attention.multi_head import MultiHeadAttention
 from attention.multi_query import MultiQueryAttention
+from attention.online_softmax import (
+    OnlineSoftmaxUpdate,
+    SoftmaxState,
+    online_softmax_init,
+    online_softmax_merge,
+    online_softmax_normalize,
+    online_softmax_update,
+)
 from attention.projections import LinearProjection, QKVProjection
 from attention.self_attention import SelfAttention
 from attention.sliding_window import (
@@ -36,9 +44,11 @@ __all__ = [
     "LinearProjection",
     "MultiHeadAttention",
     "MultiQueryAttention",
+    "OnlineSoftmaxUpdate",
     "QKVProjection",
     "SelfAttention",
     "SlidingWindowAttention",
+    "SoftmaxState",
     "band_to_dense",
     "causal_mask",
     "combine_masks",
@@ -46,6 +56,10 @@ __all__ = [
     "expand_key_padding_mask",
     "expand_query_padding_mask",
     "kv_head_assignment",
+    "online_softmax_init",
+    "online_softmax_merge",
+    "online_softmax_normalize",
+    "online_softmax_update",
     "padding_mask",
     "scaled_dot_product_attention",
     "sliding_window_attention",
