@@ -16,6 +16,7 @@ from attention._heads import (
     validate_num_heads,
     validate_shared_kv_projections,
 )
+from attention._numerics import Kernel
 from attention.functional import AttentionResult, scaled_dot_product_attention
 from attention.projections import LinearProjection
 
@@ -130,6 +131,19 @@ class GroupedQueryAttention:
         ``B*h*T*S`` elements for every ``g``. Time is
         ``O(B*(T*d_q*h*d_k + S*d_s*g*(d_k + d_v) + h*T*S*(d_k + d_v) + T*h*d_v*d_out))``.
         """
+        return self._forward(
+            x, source, key_padding_mask, attention_mask, scaled_dot_product_attention
+        )
+
+    def _forward(
+        self,
+        x: ArrayLike,
+        source: ArrayLike | None,
+        key_padding_mask: ArrayLike | None,
+        attention_mask: ArrayLike | None,
+        attention: Kernel,
+    ) -> AttentionResult:
+        """Evaluate the layer with ``attention`` as its attention function."""
         source_or_x = x if source is None else source
         groups, per_group = self.num_kv_heads, self.num_heads // self.num_kv_heads
         queries = split_heads(self.query(x), self.num_heads)
@@ -144,18 +158,18 @@ class GroupedQueryAttention:
         )
         keys = split_heads(self.key(source_or_x), groups)
         values = split_heads(self.value(source_or_x), groups)
-        heads, weights = scaled_dot_product_attention(
+        heads, weights = attention(
             queries.reshape(*batch, groups, per_group, length, d_k),
             keys[..., np.newaxis, :, :],  # (..., g, 1, S, d_k)
             values[..., np.newaxis, :, :],  # (..., g, 1, S, d_v)
             mask,
         )
         return AttentionResult(
-            self.output(merge_heads(_merge_groups(heads))), _merge_groups(weights)
+            self.output(merge_heads(merge_groups(heads))), merge_groups(weights)
         )
 
 
-def _merge_groups(x: NDArray) -> NDArray:
+def merge_groups(x: NDArray) -> NDArray:
     """Return a view of ``(..., g, r, T, d)`` with shape ``(..., g*r, T, d)``."""
     *batch, groups, per_group, length, features = x.shape
     return x.reshape(*batch, groups * per_group, length, features)

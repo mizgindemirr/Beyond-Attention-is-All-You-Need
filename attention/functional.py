@@ -184,6 +184,25 @@ def scaled_dot_product_attention(
     Time ``O(B * T * S * (d_k + d_v))``. Memory ``O(B * T * S)`` for scores and weights
     in addition to the ``O(B * T * d_v)`` output.
     """
+    return forward_pass(query, key, value, mask, scale)[0]
+
+
+# The functions below hold the arithmetic shared by all mechanisms and their backward
+# passes. They are not part of the public interface.
+
+
+def forward_pass(
+    query: ArrayLike,
+    key: ArrayLike,
+    value: ArrayLike,
+    mask: ArrayLike | None,
+    scale: float | None,
+) -> tuple[AttentionResult, FloatArray]:
+    """Validate the operands and return the result and the *unrounded* weights.
+
+    The second element has the accumulation dtype. For float32 and float64 it is the same
+    array as the weights of the result.
+    """
     q = as_float_array(query, "query")
     k = as_float_array(key, "key")
     v = as_float_array(value, "value")
@@ -201,11 +220,8 @@ def scaled_dot_product_attention(
     if mask is not None:
         broadcast_mask(mask, scores.shape)
         mask = as_mask(mask)
-    return attend(scores, v.astype(scores.dtype, copy=False), mask, dtype)
-
-
-# The functions below hold the arithmetic shared by all mechanisms. They expect validated
-# operands in the accumulation dtype and are not part of the public interface.
+    result = attend(scores, v.astype(scores.dtype, copy=False), mask, dtype)
+    return result, scores  # attend has replaced the scores by the weights
 
 
 def scale_factor(scale: float | None, d_k: int) -> float:
@@ -255,7 +271,11 @@ def softmax_in_place(
 def attend(
     scores: FloatArray, v: FloatArray, mask: BoolArray | None, dtype: np.dtype
 ) -> AttentionResult:
-    """Return ``softmax(scores) v`` rounded to ``dtype``. Overwrites ``scores``."""
+    """Return ``softmax(scores) v`` rounded to ``dtype``.
+
+    Expects validated operands in the accumulation dtype. Overwrites ``scores`` with the
+    unrounded weights.
+    """
     excluded = None if mask is None else ~mask
     usable = np.isfinite(scores)
     if excluded is not None:

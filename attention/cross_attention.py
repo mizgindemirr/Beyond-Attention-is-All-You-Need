@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike
 
+from attention._numerics import Kernel
 from attention.functional import AttentionResult, scaled_dot_product_attention
 from attention.masking import combine_masks, expand_key_padding_mask
 from attention.projections import QKVProjection
@@ -70,6 +71,19 @@ class CrossAttention:
         Time ``O(B*T*d_query*d_k + B*S*d_source*(d_k + d_v) + B*T*S*(d_k + d_v))``;
         memory ``O(B*T*S + B*T*(d_k + d_v) + B*S*(d_k + d_v))``.
         """
+        return self._forward(
+            x, source, key_padding_mask, attention_mask, scaled_dot_product_attention
+        )
+
+    def _forward(
+        self,
+        x: ArrayLike,
+        source: ArrayLike,
+        key_padding_mask: ArrayLike | None,
+        attention_mask: ArrayLike | None,
+        attention: Kernel,
+    ) -> AttentionResult:
+        """Evaluate the layer with ``attention`` as its attention function."""
         query, key, value = self.projection(x, source)
         mask = combine_masks(
             None
@@ -77,4 +91,4 @@ class CrossAttention:
             else expand_key_padding_mask(key_padding_mask),
             attention_mask,
         )
-        return scaled_dot_product_attention(query, key, value, mask)
+        return attention(query, key, value, mask)

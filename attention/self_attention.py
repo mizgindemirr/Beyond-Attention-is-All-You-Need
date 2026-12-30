@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike
 
+from attention._numerics import Kernel
 from attention.functional import AttentionResult, scaled_dot_product_attention
 from attention.masking import causal_mask, combine_masks, expand_key_padding_mask
 from attention.projections import QKVProjection
@@ -86,6 +87,18 @@ class SelfAttention:
         Time ``O(B*T*d_model*(d_k + d_v) + B*T^2*(d_k + d_v))``; memory
         ``O(B*T^2 + B*T*(d_k + d_v))``.
         """
+        return self._forward(
+            x, key_padding_mask, attention_mask, scaled_dot_product_attention
+        )
+
+    def _forward(
+        self,
+        x: ArrayLike,
+        key_padding_mask: ArrayLike | None,
+        attention_mask: ArrayLike | None,
+        attention: Kernel,
+    ) -> AttentionResult:
+        """Evaluate the layer with ``attention`` as its attention function."""
         query, key, value = self.projection(x, x)
         mask = combine_masks(
             causal_mask(query.shape[-2]) if self.causal else None,
@@ -94,4 +107,4 @@ class SelfAttention:
             else expand_key_padding_mask(key_padding_mask),
             attention_mask,
         )
-        return scaled_dot_product_attention(query, key, value, mask)
+        return attention(query, key, value, mask)

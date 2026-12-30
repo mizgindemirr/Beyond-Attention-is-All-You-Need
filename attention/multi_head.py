@@ -14,7 +14,7 @@ from attention._heads import (
     split_heads,
     validate_num_heads,
 )
-from attention._numerics import require_same_dtype
+from attention._numerics import Kernel, require_same_dtype
 from attention.functional import AttentionResult, scaled_dot_product_attention
 from attention.projections import LinearProjection, QKVProjection
 
@@ -154,6 +154,19 @@ class MultiHeadAttention:
         ``O(B*h*(T*S + (T + S)*d) + B*T*d_out)``. For float16, the projections, the
         attention output and the layer output are each rounded to float16.
         """
+        return self._forward(
+            x, source, key_padding_mask, attention_mask, scaled_dot_product_attention
+        )
+
+    def _forward(
+        self,
+        x: ArrayLike,
+        source: ArrayLike | None,
+        key_padding_mask: ArrayLike | None,
+        attention_mask: ArrayLike | None,
+        attention: Kernel,
+    ) -> AttentionResult:
+        """Evaluate the layer with ``attention`` as its attention function."""
         query, key, value = self.projection(x, x if source is None else source)
         mask = layer_mask(
             query.shape[-2],
@@ -162,7 +175,7 @@ class MultiHeadAttention:
             key_padding_mask,
             attention_mask,
         )
-        heads, weights = scaled_dot_product_attention(
+        heads, weights = attention(
             split_heads(query, self.num_heads),
             split_heads(key, self.num_heads),
             split_heads(value, self.num_heads),

@@ -25,6 +25,7 @@ from attention._heads import merge_heads, split_heads
 from attention._numerics import (
     BoolArray,
     FloatArray,
+    Kernel,
     accumulation_dtype,
     as_float_array,
     require_finite,
@@ -34,8 +35,8 @@ from attention.functional import (
     AttentionResult,
     attend,
     compute_scores,
+    forward_pass,
     scale_factor,
-    scaled_dot_product_attention,
 )
 from attention.masking import as_mask, combine_masks, expand_key_padding_mask
 from attention.multi_head import MultiHeadAttention
@@ -85,13 +86,28 @@ def sliding_window_attention_dense(
     computed, so time is ``O(B*T^2*(d_k + d_v))`` and memory ``O(B*T^2)`` regardless of
     the window. The weights have shape ``(..., T, T)``.
     """
+    return dense_forward_pass(
+        query, key, value, window_size, causal, key_padding_mask, scale
+    )[0]
+
+
+def dense_forward_pass(
+    query: ArrayLike,
+    key: ArrayLike,
+    value: ArrayLike,
+    window_size: int,
+    causal: bool,
+    key_padding_mask: ArrayLike | None,
+    scale: float | None,
+) -> tuple[AttentionResult, FloatArray]:
+    """Return the dense result and the unrounded weights ``(..., T, T)``."""
     q, k, v = (as_float_array(a, n) for a, n in _named(query, key, value))
     _validate_shapes(q, k, v)
     mask = combine_masks(
         sliding_window_mask(q.shape[-2], window_size, causal=causal),
         None if key_padding_mask is None else expand_key_padding_mask(key_padding_mask),
     )
-    return scaled_dot_product_attention(q, k, v, mask, scale=scale)
+    return forward_pass(q, k, v, mask, scale)
 
 
 def sliding_window_attention(
@@ -139,6 +155,21 @@ def sliding_window_attention(
     Time ``O(B*T*W*(d_k + d_v))``. Memory ``O(B*T*W)`` for scores and weights and
     ``O(B*(T + W)*(d_k + d_v))`` for the padded keys and values.
     """
+    return local_forward_pass(
+        query, key, value, window_size, causal, key_padding_mask, scale
+    )[0]
+
+
+def local_forward_pass(
+    query: ArrayLike,
+    key: ArrayLike,
+    value: ArrayLike,
+    window_size: int,
+    causal: bool,
+    key_padding_mask: ArrayLike | None,
+    scale: float | None,
+) -> tuple[AttentionResult, FloatArray]:
+    """Return the local result and the unrounded banded weights ``(..., T, W)``."""
     q, k, v = (as_float_array(a, n) for a, n in _named(query, key, value))
     dtype = _validate_shapes(q, k, v)
     left, right = window_extent(window_size, causal)
@@ -162,24 +193,22 @@ def sliding_window_attention(
     if length == 0:
         batch = np.broadcast_shapes(q.shape[:-2], k.shape[:-2])
         output_batch = np.broadcast_shapes(batch, v.shape[:-2])
-        return AttentionResult(
+        result = AttentionResult(
             np.zeros((*output_batch, 0, v.shape[-1]), dtype),
             np.zeros((*batch, 0, band), dtype),
         )
+        return result, np.zeros((*batch, 0, band), accumulation_dtype(dtype))
 
     work_dtype = accumulation_dtype(dtype)
-    mask = _windows(valid[..., np.newaxis], left, right)[..., 0]  # (..., T, W)
-    keys = _windows(k.astype(work_dtype, copy=False), left, right)  # (..., T, W, d_k)
-    values = _windows(v.astype(work_dtype, copy=False), left, right)  # (..., T, W, d_v)
+    mask = windows(valid[..., np.newaxis], left, right)[..., 0]  # (..., T, W)
+    keys = windows(k.astype(work_dtype, copy=False), left, right)  # (..., T, W, d_k)
+    values = windows(v.astype(work_dtype, copy=False), left, right)  # (..., T, W, d_v)
     # Every query is a sequence of length one that attends to its own W keys.
     queries = q.astype(work_dtype, copy=False)[..., np.newaxis, :]
-    output, weights = attend(
-        compute_scores(queries, keys, factor),
-        values,
-        mask[..., np.newaxis, :],
-        dtype,
-    )
-    return AttentionResult(output[..., 0, :], weights[..., 0, :])
+    scores = compute_scores(queries, keys, factor)
+    output, weights = attend(scores, values, mask[..., np.newaxis, :], dtype)
+    # attend has replaced the scores by the unrounded weights
+    return AttentionResult(output[..., 0, :], weights[..., 0, :]), scores[..., 0, :]
 
 
 def band_to_dense(weights: ArrayLike, window_size: int, *, causal: bool) -> FloatArray:
@@ -234,6 +263,16 @@ class SlidingWindowAttention:
 
         ``key_padding_mask`` has shape ``(..., T)`` with ``True`` for real tokens.
         """
+        return self._forward(
+            x,
+            key_padding_mask,
+            sliding_window_attention if self.local else sliding_window_attention_dense,
+        )
+
+    def _forward(
+        self, x: ArrayLike, key_padding_mask: ArrayLike | None, attention: Kernel
+    ) -> AttentionResult:
+        """Evaluate the layer with ``attention`` as its attention function."""
         layer = self.attention
         query, key, value = (
             split_heads(a, layer.num_heads) for a in layer.projection(x, x)
@@ -242,8 +281,7 @@ class SlidingWindowAttention:
         if key_padding_mask is not None:
             # (..., T) -> (..., 1, T): share the mask across heads.
             padding = expand_key_padding_mask(key_padding_mask)
-        compute = sliding_window_attention if self.local else sliding_window_attention_dense
-        heads, weights = compute(
+        heads, weights = attention(
             query,
             key,
             value,
@@ -287,11 +325,11 @@ def _validate_shapes(q: FloatArray, k: FloatArray, v: FloatArray) -> np.dtype:
     return dtype
 
 
-def _windows(x: np.ndarray, left: int, right: int) -> np.ndarray:
+def windows(x: np.ndarray, left: int, right: int) -> np.ndarray:
     """Return a view ``(..., T, W, d)`` of the windows of ``x`` ``(..., T, d)``.
 
     ``x`` is copied once into an array padded with zeros (``False`` for masks).
     """
     padding = [(0, 0)] * (x.ndim - 2) + [(left, right), (0, 0)]
-    windows = sliding_window_view(np.pad(x, padding), left + 1 + right, axis=-2)
-    return np.swapaxes(windows, -1, -2)
+    view = sliding_window_view(np.pad(x, padding), left + 1 + right, axis=-2)
+    return np.swapaxes(view, -1, -2)

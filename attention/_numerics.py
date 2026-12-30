@@ -11,11 +11,15 @@ Dtype policy
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike, NDArray
 
 FloatArray = NDArray[np.floating]
 BoolArray = NDArray[np.bool_]
+# An attention function that a layer calls; the backward package substitutes a recording one.
+Kernel = Callable[..., tuple[FloatArray, FloatArray]]
 
 SUPPORTED_DTYPES = (np.dtype(np.float16), np.dtype(np.float32), np.dtype(np.float64))
 

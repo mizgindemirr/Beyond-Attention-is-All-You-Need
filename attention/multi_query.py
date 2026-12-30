@@ -15,6 +15,7 @@ from attention._heads import (
     validate_num_heads,
     validate_shared_kv_projections,
 )
+from attention._numerics import Kernel
 from attention.functional import AttentionResult, scaled_dot_product_attention
 from attention.projections import LinearProjection
 
@@ -111,6 +112,19 @@ class MultiQueryAttention:
         ``B*h*S*(d_k + d_v)``. The scores still take ``B*h*T*S`` elements. Time is
         ``O(B*(T*d_q*h*d_k + S*d_s*(d_k + d_v) + h*T*S*(d_k + d_v) + T*h*d_v*d_out))``.
         """
+        return self._forward(
+            x, source, key_padding_mask, attention_mask, scaled_dot_product_attention
+        )
+
+    def _forward(
+        self,
+        x: ArrayLike,
+        source: ArrayLike | None,
+        key_padding_mask: ArrayLike | None,
+        attention_mask: ArrayLike | None,
+        attention: Kernel,
+    ) -> AttentionResult:
+        """Evaluate the layer with ``attention`` as its attention function."""
         source_or_x = x if source is None else source
         queries = split_heads(self.query(x), self.num_heads)
         mask = layer_mask(
@@ -120,7 +134,7 @@ class MultiQueryAttention:
             key_padding_mask,
             attention_mask,
         )
-        heads, weights = scaled_dot_product_attention(
+        heads, weights = attention(
             queries,  # (..., h, T, d_k)
             self.key(source_or_x)[..., np.newaxis, :, :],  # (..., 1, S, d_k)
             self.value(source_or_x)[..., np.newaxis, :, :],  # (..., 1, S, d_v)
