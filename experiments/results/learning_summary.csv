@@ -1,0 +1,70 @@
+model,metric,mean,std,replicates
+multi-head,parameters,3072,0,5
+multi-head,untrained_loss,2.088837176,0.01084644682,5
+multi-head,untrained_accuracy,0.1192382812,0.02430983612,5
+multi-head,train_loss,0.0003645930431,2.664075704e-05,5
+multi-head,train_accuracy,1,0,5
+multi-head,validation_loss,0.000487266098,0.0001946717996,5
+multi-head,validation_accuracy,1,0,5
+multi-head,held_out_loss,0.03983997791,0.02056419452,5
+multi-head,held_out_accuracy,0.99453125,0.007245672579,5
+multi-head,constant_accuracy,0.1357421875,0.002826132056,5
+multi-head,bag_of_values_accuracy,0.3272542318,0.00595382924,5
+multi-head,redirected_new_accuracy,1,0,5
+multi-head,redirected_old_accuracy,0.1202148437,0.003972821408,5
+multi-head,target_attention,0.4635290544,0.001561638881,5
+multi-head,self_attention,0.4225134404,0.02163963735,5
+grouped-query,parameters,2304,0,5
+grouped-query,untrained_loss,2.091167671,0.01150054409,5
+grouped-query,untrained_accuracy,0.1119140625,0.0186456958,5
+grouped-query,train_loss,0.0002604468759,3.029928622e-05,5
+grouped-query,train_accuracy,1,0,5
+grouped-query,validation_loss,0.0004522401382,0.0002699278166,5
+grouped-query,validation_accuracy,0.9999023437,0.0002183660134,5
+grouped-query,held_out_loss,0.02544707264,0.01042024338,5
+grouped-query,held_out_accuracy,0.99765625,0.002054266012,5
+grouped-query,constant_accuracy,0.1357421875,0.002826132056,5
+grouped-query,bag_of_values_accuracy,0.3272542318,0.00595382924,5
+grouped-query,redirected_new_accuracy,1,0,5
+grouped-query,redirected_old_accuracy,0.1202148437,0.003972821408,5
+grouped-query,target_attention,0.4386918228,0.008210463922,5
+grouped-query,self_attention,0.4051550499,0.01387200575,5
+multi-query,parameters,1920,0,5
+multi-query,untrained_loss,2.087184197,0.009427317661,5
+multi-query,untrained_accuracy,0.1375,0.01571856143,5
+multi-query,train_loss,0.0001774771641,1.926587269e-05,5
+multi-query,train_accuracy,1,0,5
+multi-query,validation_loss,0.0002057081602,1.520317234e-05,5
+multi-query,validation_accuracy,1,0,5
+multi-query,held_out_loss,0.01281935615,0.004774912364,5
+multi-query,held_out_accuracy,0.9994140625,0.0008734640537,5
+multi-query,constant_accuracy,0.1357421875,0.002826132056,5
+multi-query,bag_of_values_accuracy,0.3272542318,0.00595382924,5
+multi-query,redirected_new_accuracy,1,0,5
+multi-query,redirected_old_accuracy,0.1202148437,0.003972821408,5
+multi-query,target_attention,0.4204362572,0.01501469863,5
+multi-query,self_attention,0.4055825524,0.01367657931,5
+sliding-window,parameters,3072,0,5
+sliding-window,untrained_loss,2.091752321,0.008975487045,5
+sliding-window,untrained_accuracy,0.1224609375,0.01690539413,5
+sliding-window,train_loss,0.9493265696,0.03551457167,5
+sliding-window,train_accuracy,0.6109375,0.01874453147,5
+sliding-window,validation_loss,1.018514781,0.006891434879,5
+sliding-window,validation_accuracy,0.5654296875,0.007540744732,5
+sliding-window,held_out_loss,3.295517375,0.04346535225,5
+sliding-window,held_out_accuracy,0.4572265625,0.00599612556,5
+sliding-window,constant_accuracy,0.1357421875,0.002826132056,5
+sliding-window,bag_of_values_accuracy,0.3272542318,0.00595382924,5
+sliding-window,redirected_new_accuracy,0.5727539062,0.01200516685,5
+sliding-window,redirected_old_accuracy,0.1299804687,0.002111498858,5
+multi-head (blind),parameters,3072,0,5
+multi-head (blind),untrained_loss,2.08806085,0.01111004451,5
+multi-head (blind),untrained_accuracy,0.11796875,0.02711741919,5
+multi-head (blind),train_loss,1.68291645,0.02169685777,5
+multi-head (blind),train_accuracy,0.3368164062,0.01671748362,5
+multi-head (blind),validation_loss,1.711361401,0.01156974714,5
+multi-head (blind),validation_accuracy,0.32578125,0.006508992357,5
+multi-head (blind),held_out_loss,1.664733786,0.02169197467,5
+multi-head (blind),held_out_accuracy,0.3463867187,0.01680354496,5
+multi-head (blind),constant_accuracy,0.1357421875,0.002826132056,5
+multi-head (blind),bag_of_values_accuracy,0.3272542318,0.00595382924,5
