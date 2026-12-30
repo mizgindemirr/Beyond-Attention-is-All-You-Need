@@ -28,6 +28,14 @@ def assert_close(actual, reference, factor=32):
     np.testing.assert_allclose(actual, reference, rtol=0, atol=factor * eps * scale)
 
 
+def assert_weighted_mean_close(actual, reference, bound, eps, factor=32):
+    """Allow ``bound`` for perturbed scores in addition to ``factor`` roundings of the result."""
+    assert actual.dtype == reference.dtype and actual.shape == reference.shape
+    rounding = factor * eps * np.abs(reference).max(initial=0)
+    error = np.abs(actual.astype(np.float64) - reference.astype(np.float64))
+    assert (error <= rounding + bound).all(), (error - rounding - bound).max()
+
+
 def layers(rng, dtype, causal):
     options = {"causal": causal, "dtype": dtype}
     return [
@@ -47,13 +55,24 @@ def test_rectangular_attention_matches_dense(dtype, blocks, scale, rng):
     allowed[1, 4] = False
     allowed[:, :8, 14:28] = False
     options = dict(zip(("query_block_size", "key_block_size"), blocks))
+    # The matrix products of a block and of the whole array may round differently, depending on the
+    # processor. A score, a sum of d_k products times the scale, is off by at most
+    # (d_k + 1) u scale |q| |k| in each evaluation, u = eps / 2. If all scores of a query change by
+    # at most e, its weights change by a factor between exp(-2 e) and exp(2 e).
+    work_eps = np.finfo(np.result_type(dtype, np.float32)).eps
+    magnitude = scale * np.abs(q).astype(np.float64) @ np.abs(k).astype(np.float64).swapaxes(1, 2)
+    change = 2 * (q.shape[-1] + 1) * (work_eps / 2) * magnitude.max(axis=-1, keepdims=True)
+    relative = np.expm1(2 * change)
+    eps = np.finfo(dtype).eps
     for mask in (None, allowed):
         dense = scaled_dot_product_attention(q, k, v, mask, scale=scale)
         result = blockwise_attention(
             q, k, v, attention_mask=mask, scale=scale, return_weights=True, **options
         )
-        assert_close(result.output, dense.output)
-        assert_close(result.weights, dense.weights)
+        weights = dense.weights.astype(np.float64)
+        assert_weighted_mean_close(result.weights, dense.weights, relative * weights, eps)
+        output_bound = relative * (weights @ np.abs(v).astype(np.float64))
+        assert_weighted_mean_close(result.output, dense.output, output_bound, eps)
     assert not result.output[1, 4].any()
 
 
