@@ -86,6 +86,28 @@ Produced by `experiments/numerical_error.py`.
 The float16 errors consist almost entirely of the final rounding, which float32 accumulation
 is meant to achieve.
 
+## Gradients
+
+The backward passes in `attention.backward` follow the same policy:
+
+* The upstream gradient must have the shape and dtype of the output. NaN and infinite values raise `ValueError`; another dtype
+  raises `TypeError`, another shape `ValueError`.
+* float16 gradients are accumulated in float32 **through the whole layer** and rounded once per returned array. No intermediate
+  gradient is rounded, unlike in the forward pass, whose stages are rounded because their results are values of the
+  model. The context stores the float32 weights from before rounding, so $\bar V$ and $\bar Z$ do not suffer from weights rounded
+  to zero.
+* **Overflow** of a returned gradient raises `FloatingPointError`. In float16 this happens above 65504 and is likely for weight
+  gradients, which are sums over all tokens.
+* **Underflow** is silent: gradients below about $3 \cdot 10^{-8}$ become zero in float16 (subnormal numbers lose digits below
+  $6 \cdot 10^{-5}$). Averaging a loss over many tokens easily produces such values. Callers that need them should use a larger upstream
+  gradient and divide the result in float32 (loss scaling), or compute in float32. The package does not do this implicitly.
+* Fully masked rows, padded keys and masked scores have exactly zero gradient. An upstream gradient at a fully masked
+  row has no effect except on an output bias.
+* The softmax derivative keeps its relative accuracy for nearly one-hot weights; see
+  [backward_derivations.md](backward_derivations.md#softmax).
+
+Measured gradient errors of all dtypes are listed in [gradient_validation.md](gradient_validation.md#precision).
+
 ## Limitations
 
 * float32 accumulates in float32. Summation is NumPy's, which is pairwise only along the

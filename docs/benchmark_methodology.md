@@ -65,6 +65,11 @@ $d = 512$, $T = 512$. Latency was **not** measured for the other combinations.
 **Sliding window** (`sliding_window.csv`). Lengths 128 to 4096, windows 16 to 256, causal and
 bidirectional, for one layer with $d = 256$ and $h = 4$, float32, batch size one.
 
+**Backward cost** (`backward_cost.csv`). Four mechanisms with $d = 256$ and $h = 8$, lengths 64, 256 and 1024, float32, batch size one.
+Inference, forward with context and backward alternate; three warm-up and 30 timed calls. Inference always runs directly after
+the backward pass and is up to 30 % slower than the forward pass with context at $T = 64$, although both perform the same arithmetic. Cold caches
+are the probable cause. Ratios refer to the forward pass with context.
+
 All random numbers derive from seed 0.
 
 ## Reproduction
@@ -76,6 +81,7 @@ python -m experiments.architecture_comparison grid
 python -m experiments.architecture_comparison latency
 python -m experiments.sliding_window_analysis
 python -m experiments.head_analysis
+python -m experiments.backward_cost
 ```
 
 Theoretical columns and head statistics are deterministic. Peak memory varies by a few

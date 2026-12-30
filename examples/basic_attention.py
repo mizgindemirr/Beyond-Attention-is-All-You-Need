@@ -14,10 +14,14 @@ from attention import (
     padding_mask,
     scaled_dot_product_attention,
 )
+from attention.backward import (
+    grouped_query_attention_backward,
+    grouped_query_attention_forward,
+)
 
 
 def main() -> None:
-    """Run functional, self-, cross- and multi-head attention on small inputs."""
+    """Run all mechanisms and one backward pass on small inputs."""
     np.set_printoptions(precision=3, suppress=True)
     rng = np.random.default_rng(0)
 
@@ -49,6 +53,11 @@ def main() -> None:
     output, weights = grouped(x, key_padding_mask=valid)
     print("Grouped-query attention: output", output.shape, "weights", weights.shape)
     print("parameters", grouped.num_parameters, "instead of", multi_head.num_parameters)
+
+    # Gradients of the loss sum(output^2) / 2, whose upstream gradient is the output
+    result, context = grouped_query_attention_forward(grouped, x, key_padding_mask=valid)
+    gradients = grouped_query_attention_backward(context, result.output)
+    print("Gradients: input", gradients.input.shape, "W_K", gradients.key.weight.shape)
 
     windowed = SlidingWindowAttention(multi_head, window_size=2)
     output, weights = windowed(x, key_padding_mask=valid)

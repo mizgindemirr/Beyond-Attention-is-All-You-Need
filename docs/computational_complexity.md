@@ -193,3 +193,37 @@ This is the effect of removing context, not a numerical error. Values above one 
 the inputs are independent random tokens, so averaging over many of them drives the output of full
 attention towards zero, whereas a short window averages fewer tokens and yields larger outputs. The
 numbers do not indicate how well a trained model would tolerate a window.
+
+### Backward pass
+
+Each matrix product $AB$ of the forward pass has two gradients, $G B^\top$ and $A^\top G$, of the same cost. Projections and attention
+therefore take twice the operations of the forward pass, and the softmax derivative about as many as softmax itself. Sharing KV heads or
+restricting the window changes forward and backward cost in the same proportion.
+
+The context stores queries, keys, values, head outputs and weights: $2Td + 2Tg d_{head}$ elements plus $hTS$ weights ($hTW$ for the local window),
+per sequence. Inputs and parameters are referenced.
+
+$d = 256$, $h = 8$, float32, batch size one, one BLAS thread, median of 30 runs; sliding window causal with $w = 32$
+(`experiments/backward_cost.py`):
+
+| $T$ | Mechanism | Forward, ms | Backward, ms | Ratio | Ratio of operations | Context, MiB | Peak forward, MiB | Peak backward, MiB |
+|---|---|---|---|---|---|---|---|---|
+| 64 | multi-head | 0.463 | 1.05 | 2.27 | 2.00 | 0.375 | 0.519 | 1.88 |
+| 64 | grouped-query (g=2) | 0.362 | 0.807 | 2.23 | 1.99 | 0.281 | 0.426 | 1.32 |
+| 64 | multi-query | 0.337 | 0.666 | 1.98 | 1.99 | 0.266 | 0.41 | 1.21 |
+| 64 | sliding-window (local) | 0.597 | 1.32 | 2.21 | 2.00 | 0.312 | 0.525 | 1.76 |
+| 256 | multi-head | 2.74 | 5.15 | 1.88 | 1.99 | 3 | 3.57 | 7.51 |
+| 256 | grouped-query (g=2) | 2.19 | 4.08 | 1.86 | 1.98 | 2.62 | 3.19 | 6.53 |
+| 256 | multi-query | 2.09 | 3.87 | 1.85 | 1.98 | 2.56 | 3.13 | 6.53 |
+| 256 | sliding-window (local) | 1.83 | 3.63 | 1.98 | 2.00 | 1.25 | 1.89 | 4.01 |
+| 1024 | multi-head | 34.8 | 62.2 | 1.79 | 1.97 | 36 | 44 | 97.3 |
+| 1024 | grouped-query (g=2) | 32.9 | 58.9 | 1.79 | 1.97 | 34.5 | 42.5 | 97.3 |
+| 1024 | multi-query | 32.9 | 58.5 | 1.78 | 1.97 | 34.2 | 42.3 | 97.3 |
+| 1024 | sliding-window (local) | 7.05 | 15.4 | 2.19 | 2.00 | 5 | 7.35 | 13 |
+
+* The backward pass takes 1.78 to 2.27 times as long as the forward pass, close to the ratio of operations. The softmax derivative needs no
+  exponential, which is the most likely reason for ratios below two at $T = 1024$.
+* The peak of the full mechanisms at $T = 1024$ is about three weight arrays of 32 MiB: $\bar P$, $\bar Z$ and a temporary of the softmax derivative.
+  Together with the context, a training step holds about 130 MiB, three times the peak of inference.
+* The local window needs 13 MiB instead of 97 MiB and scales linearly in $T$.
+* Keeping the context costs no measurable time.

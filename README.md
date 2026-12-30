@@ -6,10 +6,9 @@ A reference implementation of attention mechanisms in Python and NumPy. It aims 
 mathematical correctness, defined numerical behaviour and reproducible validation rather than
 speed. No deep-learning framework is required; PyTorch is used only by optional tests.
 
-The project covers the forward computation of single-head, multi-head, multi-query, grouped-query
-and sliding-window attention, tools for analysing attention weights, and benchmarks of this
-implementation. Backpropagation, online softmax, blockwise attention and key/value caching are not
-implemented.
+The project covers the forward and the manually derived backward computation of single-head,
+multi-head, multi-query, grouped-query and sliding-window attention, tools for analysing attention
+weights and gradients, and benchmarks of this implementation. There is no automatic differentiation.
 
 ## Implemented Attention Mechanisms
 
@@ -25,7 +24,10 @@ implemented.
 | Multi-query attention | `MultiQueryAttention` |
 | Grouped-query attention | `GroupedQueryAttention`, `kv_head_assignment` |
 | Sliding-window attention, local and dense reference | `SlidingWindowAttention`, `sliding_window_attention`, `sliding_window_attention_dense` |
-| Head statistics | `attention.analysis` |
+| Backward passes of all mechanisms above | `attention.backward`: `*_forward`, `*_backward` |
+| Softmax derivative as VJP, JVP and explicit Jacobian | `softmax_backward`, `softmax_jvp`, `softmax_jacobian` |
+| Numerical gradients and error measures | `numerical_gradient`, `compare_gradients` |
+| Head and gradient statistics | `attention.analysis` |
 | Padding and combined masks | `padding_mask`, `expand_key_padding_mask`, `expand_query_padding_mask`, `combine_masks` |
 
 ## Mathematical Formulation
@@ -50,6 +52,17 @@ heads. Multi-head ($g = h$) and multi-query attention ($g = 1$) are its limiting
 reduces parameters and key/value tensors, but not the $h$ score matrices. Sliding-window attention
 restricts each query to $W$ neighbouring keys, which reduces time and memory to $O(TW)$. Details are
 given in [docs/attention_architectures.md](docs/attention_architectures.md).
+
+For a loss gradient $G = \partial L / \partial Y$ with respect to the output $Y = PV$, the backward pass is
+
+$$
+\bar V = P^\top G, \quad \bar P = G V^\top, \quad
+\bar Z_t = P_t \odot (\bar P_t - \langle P_t, \bar P_t \rangle), \quad
+\bar Q = \tfrac{1}{\sqrt{d_k}} \bar Z K, \quad \bar K = \tfrac{1}{\sqrt{d_k}} \bar Z^\top Q .
+$$
+
+The gradient of a shared key/value head is the sum over the query heads that use it. All derivations are in
+[docs/backward_derivations.md](docs/backward_derivations.md).
 
 Shapes, cost and memory of the basic operations are listed in
 [docs/mathematical_foundations.md](docs/mathematical_foundations.md).
@@ -80,6 +93,7 @@ from attention import (
     scaled_dot_product_attention,
 )
 from attention.analysis import head_redundancy
+from attention.backward import multi_head_attention_backward, multi_head_attention_forward
 
 rng = np.random.default_rng(0)
 
@@ -106,6 +120,14 @@ redundancy = head_redundancy(weights)
 # Window of three tokens; the weights are returned as a band
 causal = MultiHeadAttention.initialize(d_model=16, num_heads=4, rng=rng, causal=True)
 output, weights = SlidingWindowAttention(causal, window_size=3)(x)  # (2, 6, 16), (2, 4, 6, 3)
+
+# Gradients. The forward function also returns the values needed by the backward pass.
+result, context = multi_head_attention_forward(layer, x)
+grad_output = result.output  # of the loss sum(output**2) / 2
+gradients = multi_head_attention_backward(context, grad_output)
+gradients.input  # (2, 6, 16)
+gradients.query.weight  # (16, 16), like W_Q
+gradients.attention.scores  # (2, 4, 6, 6), one matrix per head
 ```
 
 A complete script is in [examples/basic_attention.py](examples/basic_attention.py).
@@ -118,6 +140,8 @@ A complete script is in [examples/basic_attention.py](examples/basic_attention.p
   in their own precision. Operands of different dtypes are rejected.
 * NaN and infinite inputs raise `ValueError`. Overflow caused by finite inputs raises
   `FloatingPointError`. Neither is propagated silently.
+* The softmax derivative does not lose accuracy for nearly one-hot weights. float16 gradients are
+  accumulated in float32 through the whole layer; those below 3e-8 become zero.
 
 The full contract, the error analysis and measured errors are in
 [docs/numerical_stability.md](docs/numerical_stability.md).
@@ -126,7 +150,7 @@ The full contract, the error analysis and measured errors are in
 
 ```
 python -m pytest
-python -m pytest tests/test_reference.py -rP   # prints the differences from PyTorch
+python -m pytest tests/test_reference.py tests/test_backward_reference.py -rP  # PyTorch differences
 ```
 
 The tests compare against values derived by hand, a 50-digit evaluation of softmax, a scalar
@@ -153,6 +177,21 @@ grouped-query row against `scaled_dot_product_attention` with `enable_gqa`, and 
 against PyTorch multi-head attention with a banded mask. Grouped-query attention is also tested to
 equal multi-head and multi-query attention in its limiting cases, and all variants are compared with
 loop-based references that replicate key/value heads explicitly.
+
+**Gradients** are checked by central differences for every input and parameter, against PyTorch
+autograd, and by identities such as the equality of shared key/value gradients with sums over copies.
+Worst case over all 14 test problems:
+
+| Check | Max. absolute | Normalised or relative to largest entry |
+|---|---|---|
+| Central differences, float64, step 1e-5 | 1.4e-09 | 3.9e-10 |
+| PyTorch autograd, float64 | 3.9e-14 | 10.1 ε |
+| PyTorch autograd, float32 | 1.7e-05 | 8.7 ε |
+| float32 against float64 | 3.9e-06 | 2.2e-07 |
+| float16 against float64 | 1.1e-02 | 9.0e-04 |
+
+Definitions, step-size study and all results are in
+[docs/gradient_validation.md](docs/gradient_validation.md).
 
 ## Experimental Analysis
 
@@ -190,6 +229,22 @@ this NumPy implementation, not optimised kernels. See
 [docs/benchmark_methodology.md](docs/benchmark_methodology.md) and
 [docs/head_analysis.md](docs/head_analysis.md).
 
+**Gradients of random layers** ([docs/gradient_dynamics.md](docs/gradient_dynamics.md)):
+
+* Without the factor $1/\sqrt{d_k}$, the median query gradient falls by a factor of 150 from $d_k = 16$ to 1024, while
+  the norm of the whole query gradient *grows* by 3.7. With it, neither changes.
+* A causal mask concentrates gradients on early tokens: 88 % of the squared value gradient falls on the first quarter
+  of 1024 positions.
+* Heads with identical attention weights can have uncorrelated gradients.
+* The gradient of a key/value head shared by $r$ query heads grows like $\sqrt r$ for independent and like $r$ for
+  identical query heads.
+
+The backward pass takes 1.8 to 2.3 times as long as the forward pass (theory: 2.0 times the operations).
+
+**Learning** ([docs/learning_experiment.md](docs/learning_experiment.md)). Trained with these gradients and plain SGD, one attention
+layer learns key-value retrieval: 100 % validation accuracy against 12 % untrained and 33 % for the best prediction
+without the query, and over 99 % on key-value combinations that never occurred in training.
+
 From the repository root:
 
 ```
@@ -199,6 +254,14 @@ python -m experiments.architecture_comparison grid     # about 6 minutes, up to 
 python -m experiments.architecture_comparison latency  # about 7 minutes
 python -m experiments.sliding_window_analysis          # about 3 minutes
 python -m experiments.head_analysis
+python -m experiments.gradient_checking           # finite differences and precision
+python -m experiments.gradient_scaling            # the gradient experiments take seconds each
+python -m experiments.temperature_analysis
+python -m experiments.sequence_gradient_analysis
+python -m experiments.head_gradient_analysis
+python -m experiments.shared_kv_gradients
+python -m experiments.learning_experiment         # about 30 seconds
+python -m experiments.backward_cost               # timing, needs an idle machine
 ```
 
 ## References

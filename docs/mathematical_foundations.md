@@ -209,7 +209,8 @@ Scaled attention shows no dependence on $d_k$ within the replicate scatter: vari
 
 **Limitation.** $J$ is the derivative with respect to the softmax input. A gradient with
 respect to $q$ also contains the factor $s K$, which is $\sqrt{d_k}$ times larger without
-scaling. End-to-end gradients were not measured, and the results must not be read as such.
+scaling. The results of this section must not be read as end-to-end gradients. Those are measured in
+[gradient_dynamics.md](gradient_dynamics.md).
 
 ## References
 
