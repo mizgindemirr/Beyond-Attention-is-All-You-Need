@@ -19,6 +19,11 @@ backward pass subtracts ``Y_t . G_t`` from ``V_s . G_t``. If ``Y_t`` is almost e
 the exact difference is tiny and the computed one is dominated by rounding, whereas the dense
 backward pass shifts by the largest entry first. The reference is the dense float64 result.
 
+``shifted`` is a blockwise evaluation of the same gradient that is not part of the package. It knows
+the key ``m`` with the largest weight of every query, takes ``(V_s - V_m) . G_t`` instead of
+``V_s . G_t`` and computes the mean of these differences in a separate pass over the keys. It tests
+whether the subtraction is the only cause of the error.
+
 Run ``python -m experiments.recomputation_analysis`` from the repository root.
 """
 
@@ -32,6 +37,7 @@ import numpy as np
 
 from attention import causal_mask
 from attention.backward import (
+    BlockwiseContext,
     blockwise_attention_backward,
     blockwise_attention_forward,
     compare_gradients,
@@ -40,6 +46,7 @@ from attention.backward import (
     sliding_window_attention_backward,
     sliding_window_attention_forward,
 )
+from attention.blockwise import block_probabilities
 from benchmarks.complexity import attention_cost
 from benchmarks.latency import environment, measure_latency
 from benchmarks.memory import measure_memory
@@ -139,6 +146,29 @@ def measure(length: int, causal: bool) -> list[dict]:
     return rows
 
 
+def shifted_query_gradient(
+    context: BlockwiseContext, upstream: np.ndarray, largest: np.ndarray
+) -> np.ndarray:
+    """Return ``dL/dQ`` with values shifted by that of the key ``largest`` ``(..., T)``."""
+    plan = context.plan
+    gradient = np.zeros_like(plan.query)
+    for rows in plan.query_blocks():
+        g = upstream[..., rows, :]
+        reference = np.take_along_axis(plan.value, largest[..., rows, np.newaxis], axis=-2)
+        reference = reference[..., np.newaxis, :]
+
+        def blocks():
+            for columns, excluded in plan.key_blocks(rows):
+                p = block_probabilities(plan, context.state, rows, columns, excluded)
+                differences = plan.value[..., np.newaxis, columns, :] - reference
+                yield columns, p, np.einsum("...tsd,...td->...ts", differences, g)
+
+        mean = sum((p * u).sum(axis=-1, keepdims=True) for _, p, u in blocks())
+        for columns, p, u in blocks():
+            gradient[..., rows, :] += plan.factor * (p * (u - mean)) @ plan.key[..., columns, :]
+    return gradient
+
+
 def saturation_rows(
     length: int = 256, scales: tuple[float, ...] = SCALES
 ) -> list[dict]:
@@ -166,6 +196,9 @@ def saturation_rows(
                 *qkv, scale=scale / 4, query_block_size=32, key_block_size=32
             )
             gradients[f"blockwise_{name}"] = blockwise_attention_backward(context, upstream).query
+            gradients[f"shifted_{name}"] = shifted_query_gradient(
+                context, upstream, result.weights.argmax(axis=-1)
+            )
         exact = gradients.pop("dense_float64")
         norm = np.linalg.norm(exact, axis=-1)
         for name, gradient in gradients.items():
@@ -203,14 +236,16 @@ def main() -> None:
         )
     print(
         "1 - max p         queries  "
-        "relative error of dQ_t: float32 dense, blockwise; float64 blockwise"
+        "relative error of dQ_t: float32 dense, blockwise, shifted; float64 blockwise, shifted"
     )
     for r in saturation:
         print(
             f"{r['remainder_above']:.0e} .. {r['remainder_up_to']:.0e} {r['queries']:7d} "
             f"{r['dense_float32_median_error']:28.1e} {r['blockwise_float32_median_error']:9.1e} "
-            f"{r['blockwise_float64_median_error']:9.1e}"
+            f"{r['shifted_float32_median_error']:9.1e} "
+            f"{r['blockwise_float64_median_error']:9.1e} {r['shifted_float64_median_error']:9.1e}"
         )
+
 
 if __name__ == "__main__":
     main()

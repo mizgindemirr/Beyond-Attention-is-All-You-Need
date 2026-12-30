@@ -117,25 +117,36 @@ when a block is visited.
 Median relative error of $\partial L / \partial Q_t$ per query for random problems with increasing score scale, against dense
 float64:
 
-| $\rho_t$ | Queries | float32, dense | float32, blockwise | float64, blockwise |
-|---|---|---|---|---|
-| 1.0e-1 to 1.0 | 7747 | 3.9e-7 | 2.5e-7 | 6.5e-16 |
-| 1.0e-2 to 1.0e-1 | 1059 | 2.6e-6 | 5.3e-6 | 4.9e-15 |
-| 1.0e-3 to 1.0e-2 | 639 | 4.0e-6 | 3.0e-5 | 3.7e-14 |
-| 1.0e-4 to 1.0e-3 | 486 | 5.5e-6 | 2.1e-4 | 4.0e-13 |
-| 1.0e-5 to 1.0e-4 | 359 | 6.8e-6 | 2.2e-3 | 4.2e-12 |
-| 1.0e-6 to 1.0e-5 | 313 | 7.9e-6 | 1.9e-2 | 4.6e-11 |
-| 1.0e-8 to 1.0e-6 | 473 | 1.1e-5 | 5.6e-1 | 9.9e-10 |
-| 1.0e-10 to 1.0e-8 | 325 | 1.1e-5 | 3.1e1 | 7.4e-8 |
-| 1.0e-12 to 1.0e-10 | 304 | 1.5e-5 | 2.5e3 | 9.6e-6 |
-| 1.0e-14 to 1.0e-12 | 241 | 1.8e-5 | 2.3e5 | 8.4e-4 |
-| 1.0e-16 to 1.0e-14 | 192 | 2.2e-5 | 4.0e7 | 1.4e-1 |
-| 1.0e-20 to 1.0e-16 | 326 | 1.9e-5 | 1.5e10 | 9.9e-1 |
+| $\rho_t$ | Queries | float32, dense | float32, blockwise | float32, shifted | float64, blockwise | float64, shifted |
+|---|---|---|---|---|---|---|
+| 1.0e-1 to 1.0 | 7747 | 3.9e-7 | 2.5e-7 | 2.8e-7 | 6.5e-16 | 6.4e-16 |
+| 1.0e-2 to 1.0e-1 | 1059 | 2.6e-6 | 5.3e-6 | 2.6e-6 | 4.9e-15 | 5.4e-16 |
+| 1.0e-3 to 1.0e-2 | 639 | 4.0e-6 | 3.0e-5 | 4.0e-6 | 3.7e-14 | 4.4e-16 |
+| 1.0e-4 to 1.0e-3 | 486 | 5.5e-6 | 2.1e-4 | 5.5e-6 | 4.0e-13 | 3.8e-16 |
+| 1.0e-5 to 1.0e-4 | 359 | 6.8e-6 | 2.2e-3 | 6.9e-6 | 4.2e-12 | 3.3e-16 |
+| 1.0e-6 to 1.0e-5 | 313 | 7.9e-6 | 1.9e-2 | 8.1e-6 | 4.6e-11 | 3.5e-16 |
+| 1.0e-8 to 1.0e-6 | 473 | 1.1e-5 | 5.6e-1 | 1.1e-5 | 9.9e-10 | 2.6e-16 |
+| 1.0e-10 to 1.0e-8 | 325 | 1.1e-5 | 3.1e1 | 1.1e-5 | 7.4e-8 | 2.4e-16 |
+| 1.0e-12 to 1.0e-10 | 304 | 1.5e-5 | 2.5e3 | 1.5e-5 | 9.6e-6 | 2.0e-16 |
+| 1.0e-14 to 1.0e-12 | 241 | 1.8e-5 | 2.3e5 | 1.8e-5 | 8.4e-4 | 2.0e-16 |
+| 1.0e-16 to 1.0e-14 | 192 | 2.2e-5 | 4.0e7 | 2.3e-5 | 1.4e-1 | 2.1e-16 |
+| 1.0e-20 to 1.0e-16 | 326 | 1.9e-5 | 1.5e10 | 1.9e-5 | 9.9e-1 | 1.9e-16 |
 
 In float32 the relative accuracy of a row is lost at $\rho_t \approx 10^{-7}$, in float64 at $10^{-16}$. Such rows
 hardly contribute to sums over queries, for example to the gradient of $W_Q$, because their exact gradient is of order $\rho_t$ and
 the error is of order $\varepsilon$. The limitation matters if gradients of individual saturated queries are analysed.
 Use the dense backward pass, or float64, in that case. The gradient of the values is not affected.
+
+**A remedy, analysed but not part of the interface.** The softmax derivative does not change if a constant is added to a row of $U$. With the position $m_t$ of the largest weight of query $t$,
+
+$$
+u_{ts} = (V_s - V_{m_t}) \cdot G_t, \qquad \bar u_t = \sum_{s \ne m_t} P_{ts} \, u_{ts}, \qquad \frac{\partial L}{\partial Z_{ts}} = P_{ts} (u_{ts} - \bar u_t) .
+$$
+
+The entry with the largest weight is now exactly zero, and every term of $\bar u_t$ carries a factor of order $\rho_t$, so nothing of order one is cancelled. The columns *shifted* show that this
+restores the accuracy of the dense backward pass in float32 and full accuracy in float64 at any saturation. The subtraction is therefore the only cause of the error. The price is one stored index per query,
+which the forward pass would have to determine across blocks, and a second pass over all key blocks, because $\bar u_t$ is not known in advance. That pass would repeat the scores and add roughly half of the
+operations of the backward pass. The variant exists in `experiments/recomputation_analysis.py` for this measurement only.
 
 ## Validation
 
