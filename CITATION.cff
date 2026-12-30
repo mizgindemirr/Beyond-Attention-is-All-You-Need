@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "Beyond Attention Is All You Need: Understanding Attention from the Inside Out"
+authors:
+  - family-names: Demir
+    given-names: Mizgin
+version: 1.0.0
+license: MIT
+keywords:
+  - attention
+  - transformer
+  - numpy
+  - numerical validation
+  - key-value cache

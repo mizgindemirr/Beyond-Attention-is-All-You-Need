@@ -1,0 +1,68 @@
+# Slow and optional: started by hand only. Timings from shared runners are not reference results.
+name: experiments
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: What to run
+        type: choice
+        options: [pretrained-tests, pretrained-experiments, benchmarks]
+        default: pretrained-tests
+
+permissions:
+  contents: read
+
+jobs:
+  pretrained:
+    if: startsWith(inputs.suite, 'pretrained')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: models-${{ hashFiles('attention/analysis/pretrained.py') }}
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -e ".[test,pretrained]"
+      - run: python -m experiments.pretrained_common --download
+      - run: python -m pytest -m pretrained
+      - if: inputs.suite == 'pretrained-experiments'
+        run: |
+          python -m experiments.pretrained_common
+          for model in gpt2 smollm2-135m; do  # one at a time, within the memory of the runner
+            mkdir -p "results/$model"
+            python -m experiments.pretrained_reconstruction --models "$model"
+            python -m experiments.pretrained_gradient_analysis --models "$model"
+            python -m experiments.pretrained_attention_analysis --models "$model"
+            python -m experiments.pretrained_decoding_validation --models "$model"
+            python -m experiments.head_ablation --models "$model"
+            cp experiments/results/pretrained_*.csv experiments/results/head_ablation_*.csv "results/$model"
+          done
+      - if: inputs.suite == 'pretrained-experiments'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pretrained-results
+          path: results
+
+  benchmarks:
+    if: inputs.suite == 'benchmarks'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e .
+      - run: python -m experiments.cache_benchmark
+      - run: python -m experiments.decoding_scaling
+      - run: python -m experiments.block_size_analysis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: experiments/results

@@ -1,0 +1,2 @@
+# The tests need experiments/ and benchmarks/, which are part of the repository only.
+prune tests
