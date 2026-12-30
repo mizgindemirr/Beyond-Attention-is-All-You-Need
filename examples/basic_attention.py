@@ -7,8 +7,10 @@ import numpy as np
 
 from attention import (
     CrossAttention,
+    GroupedQueryAttention,
     MultiHeadAttention,
     SelfAttention,
+    SlidingWindowAttention,
     padding_mask,
     scaled_dot_product_attention,
 )
@@ -42,6 +44,15 @@ def main() -> None:
     multi_head = MultiHeadAttention.initialize(d_model, 4, rng, causal=True)
     output, weights = multi_head(x, key_padding_mask=valid)
     print("\nMulti-head attention: output", output.shape, "weights", weights.shape)
+
+    grouped = GroupedQueryAttention.initialize(d_model, 4, 2, rng, causal=True)
+    output, weights = grouped(x, key_padding_mask=valid)
+    print("Grouped-query attention: output", output.shape, "weights", weights.shape)
+    print("parameters", grouped.num_parameters, "instead of", multi_head.num_parameters)
+
+    windowed = SlidingWindowAttention(multi_head, window_size=2)
+    output, weights = windowed(x, key_padding_mask=valid)
+    print("Sliding window: output", output.shape, "banded weights", weights.shape)
 
 
 if __name__ == "__main__":

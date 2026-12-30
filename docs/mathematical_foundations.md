@@ -78,7 +78,8 @@ combination of the rows of $V$.
 * **Causal attention** is self-attention with the support restricted to $s \le t$.
 
 `SelfAttention` and `CrossAttention` are single-head and have no output projection; $W_O$ is
-part of multi-head attention.
+part of multi-head attention. Multi-query, grouped-query and sliding-window attention are defined in
+[attention_architectures.md](attention_architectures.md).
 
 ## Multi-head attention
 
@@ -120,8 +121,9 @@ $-\infty$, or to removing the key for that query.
 
 A padding mask has shape $(B, S)$ and must be expanded to $(B, 1, S)$. The layers do this
 for their `key_padding_mask` argument; users of the functional interface call
-`expand_key_padding_mask`. Padding removes positions as keys only. Outputs at padded query
-positions are still computed and should be ignored downstream.
+`expand_key_padding_mask`. Key padding removes positions as keys only: outputs at padded query
+positions are still computed. They can be ignored downstream, or set to zero by additionally
+passing `expand_query_padding_mask(valid)` of shape $(B, T, 1)$ as an attention mask.
 
 If no key is admissible for a query, its weights and its attention output are zero.
 
