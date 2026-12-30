@@ -77,6 +77,33 @@ alternate for one implementation at a time, because keeping all contexts would o
 timed calls depending on the length. In `block_size.csv` all configurations take turns, with one warm-up and 7 timed calls. The full product of lengths, widths and
 block sizes was **not** measured.
 
+### Cached decoding
+
+* **Decoding** (`cache_decoding.csv`). Prompts of 256 and 1024 tokens, 64 new tokens, $d = 256$, $h = 8$. The methods take turns; one warm-up and 7 timed repetitions. Every step is timed. Statistics of steps pool all steps of all
+  repetitions, during which the context grows by 64 tokens. The speed-up is the ratio of the median durations of the decoding phase.
+* **Architectures** (`cache_architectures.csv`). One step at a fixed context: the cache is truncated by one token before every call. 60 timed calls, the head counts take turns. The capacity is twice the context, to separate logical and allocated size.
+* **Context length** (`decoding_scaling.csv`). 50 timed calls for cached steps and the last query; 20, 7 or 3 for the whole prefix, depending on the length. Problems above 8 GiB in theory are excluded and listed in `decoding_scaling_excluded.csv`.
+* **Windows** (`sliding_cache.csv`). 100 timed calls. Appending is timed for whole windows and divided by the number of tokens.
+* **Precision** (`cache_precision.csv`). 16 tokens after the prompt, 3 replicates with different parameters and inputs.
+* **Allocation** (`cache_allocation.csv`). Every append is timed, 5 repetitions after one warm-up.
+
+Caches are filled by projecting the whole context at once, without computing outputs. The cached keys and values are those of a prefill.
+
+**Five memory quantities** are distinguished and never added or compared as if they were the same:
+
+| Quantity | Source | Contains |
+|---|---|---|
+| Logical size | `nbytes` | keys and values of stored tokens |
+| Allocated size | `allocated_nbytes` | key and value buffers with unused slots |
+| Mask | `mask_nbytes` | one byte per slot and sequence |
+| Traced peak | `tracemalloc` | all NumPy allocations of a call, also temporary ones |
+| Process peak | peak working set (Windows) or `ru_maxrss` | interpreter, libraries and all touched pages |
+
+The process peak never decreases, so it is measured in a new process for every configuration, as the growth during the measured work after a short warm-up. It is used for the allocation strategies only. For
+single steps, temporary arrays are smaller than its resolution.
+
+**State of the processor caches.** Methods that take turns displace each other's data, and the latency of a cached step depends on it. `cache_warmth.csv` quantifies this. Latencies of cached steps should be compared within one table only.
+
 All random numbers derive from seed 0.
 
 ## Reproduction
@@ -92,6 +119,11 @@ python -m experiments.backward_cost
 python -m experiments.blockwise_memory_scaling
 python -m experiments.block_size_analysis
 python -m experiments.recomputation_analysis
+python -m experiments.cache_benchmark
+python -m experiments.decoding_scaling
+python -m experiments.sliding_cache_analysis
+python -m experiments.cache_precision
+python -m experiments.cache_allocation
 ```
 
 Theoretical columns and head statistics are deterministic. Peak memory varies by a few

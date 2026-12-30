@@ -8,8 +8,8 @@ speed. No deep-learning framework is required; PyTorch is used only by optional 
 
 The project covers the forward and the manually derived backward computation of single-head,
 multi-head, multi-query, grouped-query and sliding-window attention, a blockwise evaluation with linear
-memory, tools for analysing attention weights and gradients, and benchmarks of this implementation. There is no
-automatic differentiation. GPU kernels are not implemented.
+memory, key/value caches with incremental decoding, tools for analysing attention weights and gradients, and benchmarks of this
+implementation. There is no automatic differentiation, no Transformer model and no GPU kernel.
 
 ## Implemented Attention Mechanisms
 
@@ -27,7 +27,10 @@ automatic differentiation. GPU kernels are not implemented.
 | Sliding-window attention, local and dense reference | `SlidingWindowAttention`, `sliding_window_attention`, `sliding_window_attention_dense` |
 | Online softmax with streaming, merging and masks | `online_softmax_init`, `online_softmax_update`, `online_softmax_merge`, `online_softmax_normalize` |
 | Blockwise attention for all layers with full context | `blockwise_attention`, `BlockwiseAttention` |
-| Backward passes of all mechanisms above | `attention.backward`: `*_forward`, `*_backward` |
+| Prefill and incremental decoding of all causal layers | `CachedAttention` |
+| Key/value cache with fixed or growing capacity | `KVCache` |
+| Ring-buffer cache for sliding-window attention | `SlidingKVCache` |
+| Backward passes of all full-sequence mechanisms above | `attention.backward`: `*_forward`, `*_backward` |
 | Softmax derivative as VJP, JVP and explicit Jacobian | `softmax_backward`, `softmax_jvp`, `softmax_jacobian` |
 | Numerical gradients and error measures | `numerical_gradient`, `compare_gradients` |
 | Head and gradient statistics | `attention.analysis` |
@@ -56,6 +59,16 @@ heads. Multi-head ($g = h$) and multi-query attention ($g = 1$) are its limiting
 reduces parameters and key/value tensors, but not the $h$ score matrices. Sliding-window attention
 restricts each query to $W$ neighbouring keys, which reduces time and memory to $O(TW)$. Details are
 given in [docs/attention_architectures.md](docs/attention_architectures.md).
+
+**Decoding.** In causal self-attention, the keys and values of past tokens do not depend on later ones. A cache stores them, so a new token needs only its own projections:
+
+$$
+y_t = \mathrm{softmax}\!\left(\frac{q_t K_{\le t}^\top}{\sqrt{d_k}}\right) V_{\le t}, \qquad
+\text{cache size} = N_\text{layers} \, B \, L \, g \, (d_k + d_v) \ \text{numbers}.
+$$
+
+This is the same function as one evaluation of the whole sequence, for any division into chunks. A step still takes $O(L)$ time, since the new query is compared with all $L$ keys. See
+[docs/kv_cache.md](docs/kv_cache.md), [docs/autoregressive_decoding.md](docs/autoregressive_decoding.md) and [docs/inference_complexity.md](docs/inference_complexity.md).
 
 For a loss gradient $G = \partial L / \partial Y$ with respect to the output $Y = PV$, the backward pass is
 
@@ -90,6 +103,7 @@ python -m pip install -e ".[reference]" # with pytest and PyTorch
 import numpy as np
 from attention import (
     BlockwiseAttention,
+    CachedAttention,
     GroupedQueryAttention,
     MultiHeadAttention,
     SelfAttention,
@@ -144,9 +158,16 @@ blockwise = BlockwiseAttention(layer, query_block_size=4, key_block_size=4)
 output, weights = blockwise(x)  # (2, 6, 16), None
 result, context = blockwise_layer_forward(blockwise, x)  # keeps two numbers per query, no weights
 gradients = blockwise_layer_backward(context, result.output)  # recomputes the weights
+
+# Incremental decoding of a causal layer
+cached = CachedAttention(causal)
+cache = cached.new_cache(batch_size=2, capacity=6)
+prompt, _ = cached.prefill(x[:, :4], cache)  # (2, 4, 16)
+token, _ = cached.decode(x[:, 4:5], cache)  # (2, 1, 16); projects one token only
+cache.nbytes, cache.allocated_nbytes  # five tokens stored, room for six
 ```
 
-A complete script is in [examples/basic_attention.py](examples/basic_attention.py).
+Complete scripts are [examples/basic_attention.py](examples/basic_attention.py) and [examples/cached_decoding.py](examples/cached_decoding.py).
 
 ## Numerical Stability
 
@@ -168,7 +189,7 @@ The full contract, the error analysis and measured errors are in
 
 ```
 python -m pytest
-python -m pytest tests/test_reference.py tests/test_backward_reference.py tests/test_blockwise_reference.py -rP  # PyTorch differences
+python -m pytest tests/test_reference.py tests/test_backward_reference.py tests/test_blockwise_reference.py tests/test_cached_reference.py -rP  # PyTorch differences
 ```
 
 The tests compare against values derived by hand, a 50-digit evaluation of softmax, a scalar
@@ -216,6 +237,16 @@ over output and gradients:
 | Blockwise against dense | 5.9e-7 | 1.4e-15 |
 | Blockwise against PyTorch autograd | 5.3e-7 | 1.6e-15 |
 | Blockwise against central differences | not run | 3.3e-10 |
+
+Cached decoding is compared with the uncached layers for token-by-token, chunked and prefill-plus-decode evaluation, and with an independent PyTorch decoder that uses the same weights, concatenated
+keys and values and a mask made from absolute positions. Largest differences from PyTorch:
+
+| Cached decoding against PyTorch | float32 | float64 |
+|---|---|---|
+| Multi-head, grouped-query and multi-query, dense | 1.1e-06 | 1.8e-15 |
+| The same, blockwise | 1.0e-06 | 1.8e-15 |
+| Sliding window with ring buffer | 7.2e-07 | 8.9e-16 |
+| Token by token against `torch.nn.MultiheadAttention` | 3.6e-07 | 1.3e-15 |
 
 Definitions, step-size study and all results are in
 [docs/gradient_validation.md](docs/gradient_validation.md).
@@ -284,6 +315,26 @@ without the query, and over 99 % on key-value combinations that never occurred i
 Memory grows linearly, latency still quadratically. Blockwise attention is slower than dense attention for short sequences, for small blocks and, at $T = 2048$, for
 $d = 256$. All measurements are in [docs/memory_scaling_analysis.md](docs/memory_scaling_analysis.md).
 
+**Cached decoding.** One layer, $d = 256$, eight heads, float32, one BLAS thread, 64 new tokens:
+
+| Prompt | Method | Median step, ms | Tokens/s | Speed-up |
+|---|---|---|---|---|
+| 256 tokens | whole layer again | 3.63 | 277 | 1 |
+| 256 tokens | last query only, no cache | 0.664 | 1,510 | 5.45 |
+| 256 tokens | cached | 0.095 | 10,147 | 36.6 |
+| 1024 tokens | whole layer again | 42.5 | 23 | 1 |
+| 1024 tokens | last query only, no cache | 2.39 | 416 | 17.8 |
+| 1024 tokens | cached | 0.121 | 7,634 | 326 |
+
+* **Memory.** Measured cache sizes equal the formula. For $d = 512$, 16 heads and 4096 tokens, a layer stores 16 MiB with 16, 4 MiB with four and 1 MiB with
+  one key/value head. Latency falls much less, from 0.586 to 0.359 ms. Eight key/value heads are even slower than 16, because of a kernel of the matrix library.
+* **A cached step is not constant.** It takes 0.145 ms at 1024 and 1.16 ms at 16384 tokens. A ring buffer with a window of 256 tokens keeps memory at 0.500 MiB, where a full cache of
+  65,536 tokens takes 128 MiB, but computes a different function.
+* **float16 storage** halves the cache and raises the relative error from 4.2e-7 to 1.3e-4. *Summing* in float16 fails: with 16,384 equal scores, the sum stops at 2048.
+* **Allocation.** Concatenating per token takes 105 times as long as writing 5000 tokens into a preallocated buffer.
+
+All measurements are in [docs/cache_benchmark_results.md](docs/cache_benchmark_results.md).
+
 From the repository root:
 
 ```
@@ -307,6 +358,11 @@ python -m experiments.blockwise_memory_scaling    # about 2 minutes, up to 5 GiB
 python -m experiments.block_size_analysis         # about 3 minutes, needs an idle machine
 python -m experiments.recomputation_analysis      # about 1 minute, needs an idle machine
 python -m experiments.blockwise_learning          # about 2 minutes
+python -m experiments.cache_benchmark             # the cache experiments take 2 minutes together,
+python -m experiments.decoding_scaling            # need an idle machine and up to 3 GiB of memory
+python -m experiments.sliding_cache_analysis
+python -m experiments.cache_precision
+python -m experiments.cache_allocation
 ```
 
 ## References
@@ -330,5 +386,12 @@ python -m experiments.blockwise_learning          # about 2 minutes
   [arXiv:2205.14135](https://arxiv.org/abs/2205.14135)
 * T. Dao. FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning. 2023.
   [arXiv:2307.08691](https://arxiv.org/abs/2307.08691)
+* R. Pope, S. Douglas, A. Chowdhery, J. Devlin, J. Bradbury, A. Levskaya, J. Heek, K. Xiao, S. Agrawal, J. Dean. Efficiently Scaling Transformer Inference. 2022.
+  [arXiv:2211.05102](https://arxiv.org/abs/2211.05102)
+* A. Q. Jiang et al. Mistral 7B. 2023. [arXiv:2310.06825](https://arxiv.org/abs/2310.06825)
+* H. Touvron et al. Llama 2: Open Foundation and Fine-Tuned Chat Models. 2023.
+  [arXiv:2307.09288](https://arxiv.org/abs/2307.09288)
+* W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez, H. Zhang, I. Stoica. Efficient Memory Management for Large Language Model Serving with
+  PagedAttention. SOSP 2023. [arXiv:2309.06180](https://arxiv.org/abs/2309.06180)
 
 Released under the [MIT License](LICENSE).

@@ -109,6 +109,9 @@ The backward passes in `attention.backward` follow the same policy:
 
 Measured gradient errors of all dtypes are listed in [gradient_validation.md](gradient_validation.md#precision).
 
+Key/value caches may use a narrower dtype than the layer. Every key and value is then rounded once when it is stored, with `FloatingPointError` on overflow, and attention accumulates in the
+precision of the layer. Measured errors, and the failure of accumulation in float16, are in [cache_benchmark_results.md](cache_benchmark_results.md#precision).
+
 Online softmax and blockwise attention follow the same contract. Their special cases, such as fully masked blocks, are listed in
 [online_softmax.md](online_softmax.md#special-cases).
 

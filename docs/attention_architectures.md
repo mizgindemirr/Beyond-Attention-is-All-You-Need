@@ -94,7 +94,7 @@ attention is the better choice.
 | Paper | Contribution of the paper | Implemented here | Not implemented here |
 |---|---|---|---|
 | Vaswani et al., 2017 | Transformer, scaled dot-product and multi-head attention | The attention mechanisms | Encoder, decoder, training |
-| Shazeer, 2019 | Multi-query attention for incremental decoding | The forward computation | KV cache, incremental decoding, quality evaluation |
+| Shazeer, 2019 | Multi-query attention for incremental decoding | The forward computation, incremental decoding with a KV cache | Quality evaluation |
 | Ainslie et al., 2023 | Grouped-query attention and conversion of multi-head checkpoints | The forward computation | Checkpoint conversion, uptraining |
 | Beltagy et al., 2020 | Sliding-window, dilated and global attention for long documents | The bidirectional sliding window; the causal window is an addition of this repository | Dilated and global attention, pretrained models |
 

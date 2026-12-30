@@ -44,10 +44,11 @@ All formulas above describe dense evaluation, where scores and weights exist as 
 $O(b_q b_k + (b_q + b_k) d + T)$ memory instead of $O(TS)$ for the same function and does **not** reduce the quadratic number of operations.
 Formulas for both, separated by tensor, and measurements are in [memory_scaling_analysis.md](memory_scaling_analysis.md).
 
-### Autoregressive decoding (theoretical only)
+### Autoregressive decoding
 
-**This repository has no KV cache; nothing in this section was measured.** With a cache, the step
-that attends to $t$ stored tokens projects one token and computes $h t$ scores:
+Theory only; measurements are in [cache_benchmark_results.md](cache_benchmark_results.md) and all formulas in
+[inference_complexity.md](inference_complexity.md). With a cache, the step that attends to $t$ stored tokens projects one
+token and computes $h t$ scores:
 
 $$
 \text{cache elements} = 2 B t d \, g / h, \qquad
