@@ -105,15 +105,15 @@ overheads are in [memory_scaling_analysis.md](memory_scaling_analysis.md#recompu
 
 ## Accuracy for saturated weights
 
-The boxed formula subtracts two numbers that agree if $Y_t \approx V_{s^*}$, that is, if one weight is almost one. Let
-$\rho_t = 1 - \max_s P_{ts}$. The exact difference for $s = s^*$ is of order $\rho_t$, but $Y_t$ carries a rounding error of
+The boxed formula subtracts two numbers that agree if $Y_t \approx V_{s^{\ast}}$, that is, if one weight is almost one. Let
+$\rho_t = 1 - \max_s P_{ts}$. The exact difference for $s = s^{\ast}$ is of order $\rho_t$, but $Y_t$ carries a rounding error of
 order $\varepsilon$. The error of $\partial L / \partial Z_t$ is therefore
 
 * *absolutely* of order $\varepsilon \, \lVert V \rVert \lVert G_t \rVert$, as small as for any other row;
 * *relatively* to the tiny gradient of this row of order $\varepsilon / \rho_t$.
 
 The dense backward pass first shifts $U_t$ by the entry of the largest weight and keeps a small relative error.
-That shift requires the position $s^*$ and a sum over the other entries of the row, which are not available
+That shift requires the position $s^{\ast}$ and a sum over the other entries of the row, which are not available
 when a block is visited.
 
 Median relative error of $\partial L / \partial Q_t$ per query for random problems with increasing score scale, against dense

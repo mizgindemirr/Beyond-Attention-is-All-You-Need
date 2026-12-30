@@ -68,7 +68,7 @@ use the same arrays.
 * $\lVert \bar V \rVert$ rises towards $\sqrt{64 \cdot 64} = 64$, its value for one-hot weights, because $\bar V = P^\top G$ no longer
   averages over queries.
 
-**Second loss.** With $L = \lVert Y - Y^* \rVert^2/2$ and standard normal targets, the upstream gradient depends on the
+**Second loss.** With $L = \lVert Y - Y^{\ast} \rVert^2/2$ and standard normal targets, the upstream gradient depends on the
 output. Magnitudes change, the pattern does not:
 
 | $d_k$ | $\lVert\bar Q\rVert$ | $\lVert\bar Z\rVert$ | median $\lVert\bar Q_t\rVert$ | saturated |
@@ -107,7 +107,7 @@ replicates.
 
 `experiments/sequence_gradient_analysis.py`: a multi-head layer ($d = 64$, $h = 4$) on independent standard normal tokens, 10
 replicates; the weights of a replicate are the same for all lengths. *Total* is the norm of the gradient of the whole
-array, *per token* is total$/\sqrt T$, the root mean square norm of a token.
+array, *per token* is the total divided by $\sqrt T$, the root mean square norm of a token.
 
 The loss sums over all positions. A loss averaged over positions divides every gradient in the tables by $T$. Whether
 "gradients grow with length" depends on this choice, so it must be stated.

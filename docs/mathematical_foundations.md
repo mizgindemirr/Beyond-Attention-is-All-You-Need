@@ -194,7 +194,7 @@ Scaled attention shows no dependence on $d_k$ within the replicate scatter: vari
 **Comparison with theory.**
 
 * The score variances agree with $1$ and $d_k$.
-* The scaled entropy of 3.69 is close to the large-$n$ value $\ln 64 - 1/2 = 3.66$.
+* The scaled entropy of 3.69 is close to the value for large $n$, $\ln 64 - 1/2 = 3.66$.
 * The i.i.d. normal reference describes the unscaled weights well. The clearest deviations
   occur at $d_k = 16$: the median Jacobian norm is 6.4 standard errors below and the entropy 4.6 above the reference. They are expected:
   $\lVert q \rVert^2$ still fluctuates appreciably at small $d_k$.
@@ -204,7 +204,7 @@ Scaled attention shows no dependence on $d_k$ within the replicate scatter: vari
   not reached in the tested range.
 * At $d_k \le 64$ the unscaled mean norm is *larger* than the scaled one. Moderate
   concentration raises the Jacobian norm above that of a nearly uniform distribution. The
-  loss of sensitivity caused by omitting the scale is a large-$d_k$ effect and is far more
+  loss of sensitivity caused by omitting the scale is an effect of large $d_k$ and is far more
   pronounced in the median than in the mean.
 
 **Limitation.** $J$ is the derivative with respect to the softmax input. A gradient with
