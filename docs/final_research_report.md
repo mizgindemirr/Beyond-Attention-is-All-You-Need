@@ -210,7 +210,7 @@ All values are measurements of this NumPy implementation on one CPU thread. They
 * **Inputs.** Eight short samples per category, English and Python. Statistics at 128 tokens; 512 tokens at most.
 * **Interpretation.** Attention weights and head removal are descriptive. Removal without retraining measures how much this network relies on a head for these texts, not what the head "does", and joint removal is only sampled.
 * **Agreement is not correctness.** An error common to this package and to the reference would remain undetected; hand calculations, a 50-digit evaluation and central differences reduce this risk.
-* **Tested environments.** The local tests ran on Windows with Python 3.12. The CI configuration for Linux and other Python versions has not been executed, because the repository has no remote.
+* **Tested environments.** The tests pass on Windows and Linux with Python 3.10 to 3.13, and with the minimum versions NumPy 1.26 and PyTorch 2.1. All experiments, and the tests with real weights, ran on Windows with Python 3.12 only.
 * **Scope.** No automatic differentiation, no complete Transformer, no training of language models, no distributed or quantised inference.
 
 ## 16. Conclusion

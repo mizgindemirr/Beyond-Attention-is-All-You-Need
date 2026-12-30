@@ -6,6 +6,8 @@ authors:
   - family-names: Demir
     given-names: Mizgin
 version: 1.0.0
+date-released: "2026-12-30"
+repository-code: "https://github.com/mizgindemirr/attention-from-scratch"
 license: MIT
 keywords:
   - attention

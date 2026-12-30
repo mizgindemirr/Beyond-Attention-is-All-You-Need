@@ -26,9 +26,17 @@ inference engine or a language model. The library (`attention-from-scratch`) dep
 
 ## Installation
 
-Python 3.10 or later and NumPy 1.26 or later are required. The package is not published on PyPI; install it from a copy of this repository:
+Python 3.10 or later and NumPy 1.26 or later are required. The package is not published on PyPI. Install the released version:
 
 ```
+python -m pip install https://github.com/mizgindemirr/attention-from-scratch/releases/download/v1.0.0/attention_from_scratch-1.0.0-py3-none-any.whl
+```
+
+or work with a copy of this repository, which also contains the tests and experiments:
+
+```
+git clone https://github.com/mizgindemirr/attention-from-scratch.git
+cd attention-from-scratch
 python -m pip install .                  # library only
 python -m pip install -e ".[test]"       # with pytest
 python -m pip install -e ".[reference]"  # with pytest and PyTorch
@@ -221,7 +229,7 @@ python -m experiments.pretrained_common --download
 * No automatic differentiation, no complete Transformer, no training of language models, no quantised, paged or distributed cache.
 * The adapters support exactly three model types with their default options and reject everything else.
 * The blockwise backward pass loses the *relative* accuracy of single queries with nearly one-hot weights; see [the analysis](docs/memory_efficient_backward.md#accuracy-for-saturated-weights).
-* Tests were run on Windows with Python 3.12. Linux and Python 3.10 to 3.13 are covered by the CI configuration only.
+* The tests pass on Windows and Linux with Python 3.10 to 3.13. All experiments, and the tests with real weights, ran on Windows with Python 3.12 only.
 
 ## References
 
