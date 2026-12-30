@@ -228,8 +228,24 @@ def test_multi_head_cross_attention(dtype):
     assert_close("multi-head cross-attention weights", result.weights, weights)
 
 
+def torch_grouped_attention(q, k, v, mask):
+    """Grouped-query attention of ``(..., h, T, d)`` and ``(..., g, S, d)`` tensors.
+
+    ``enable_gqa`` was added in PyTorch 2.5. Older versions raise ``TypeError`` for the
+    unknown argument; there the KV heads are expanded explicitly, which is the definition of
+    grouped-query attention.
+    """
+    attention = torch.nn.functional.scaled_dot_product_attention
+    try:
+        return attention(q, k, v, attn_mask=mask, enable_gqa=True)
+    except TypeError:
+        repeats = q.shape[-3] // k.shape[-3]
+        k, v = (a.repeat_interleave(repeats, dim=-3) for a in (k, v))
+        return attention(q, k, v, attn_mask=mask)
+
+
 def torch_shared_kv(layer, num_kv_heads, x, source, mask):
-    """Evaluate a shared-KV layer with PyTorch, which repeats the KV heads itself."""
+    """Evaluate a shared-KV layer with PyTorch."""
 
     def heads(projection, a, count):
         y = torch.nn.functional.linear(
@@ -239,21 +255,33 @@ def torch_shared_kv(layer, num_kv_heads, x, source, mask):
         )
         return y.unflatten(-1, (count, -1)).transpose(-2, -3)
 
-    try:
-        output = torch.nn.functional.scaled_dot_product_attention(
-            heads(layer.query, x, layer.num_heads),
-            heads(layer.key, source, num_kv_heads),
-            heads(layer.value, source, num_kv_heads),
-            attn_mask=torch.from_numpy(mask),
-            enable_gqa=True,
-        )
-    except TypeError:
-        pytest.skip("this PyTorch version has no enable_gqa argument")
+    output = torch_grouped_attention(
+        heads(layer.query, x, layer.num_heads),
+        heads(layer.key, source, num_kv_heads),
+        heads(layer.value, source, num_kv_heads),
+        torch.from_numpy(mask),
+    )
     return torch.nn.functional.linear(
         output.transpose(-2, -3).flatten(-2),
         torch.from_numpy(layer.output.weight).T,
         torch.from_numpy(layer.output.bias),
     )
+
+
+def test_grouped_attention_without_enable_gqa(monkeypatch):
+    # Emulates PyTorch < 2.5, whose function does not know the argument.
+    shapes = ((2, 8, 5, 4), (2, 2, 6, 4), (2, 2, 6, 3))
+    q, k, v = map(torch.from_numpy, random_arrays(16, np.float64, *shapes))
+    mask = torch.ones(5, 6, dtype=torch.bool)
+    expected = torch_grouped_attention(q, k, v, mask)
+    original = torch.nn.functional.scaled_dot_product_attention
+
+    def without_gqa(query, key, value, attn_mask=None):
+        return original(query, key, value, attn_mask=attn_mask)
+
+    monkeypatch.setattr(torch.nn.functional, "scaled_dot_product_attention", without_gqa)
+    actual = torch_grouped_attention(q, k, v, mask)
+    torch.testing.assert_close(actual, expected, rtol=1e-12, atol=1e-12)
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
