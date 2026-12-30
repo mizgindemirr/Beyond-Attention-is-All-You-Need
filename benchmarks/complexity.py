@@ -90,6 +90,53 @@ def layer_cost(
 
 
 @dataclass(frozen=True)
+class BackwardCost:
+    """Theoretical cost of one backward pass of a shared-KV attention layer.
+
+    ``context_bytes`` is the size of the values kept from the forward pass: queries, keys,
+    values, head outputs and unrounded weights. Inputs and parameters are not included.
+    """
+
+    context_bytes: int
+    projection_flops: int
+    attention_flops: int
+    softmax_flops: int
+
+    @property
+    def flops(self) -> int:
+        """Total number of counted operations."""
+        return self.projection_flops + self.attention_flops + self.softmax_flops
+
+
+def backward_cost(
+    d_model: int,
+    num_heads: int,
+    num_kv_heads: int,
+    length: int,
+    batch: int = 1,
+    dtype: str = "float32",
+    band: int | None = None,
+) -> BackwardCost:
+    """Return the cost of differentiating the layer described by :func:`layer_cost`.
+
+    Every matrix product of the forward pass has two operands and therefore two products of
+    the same cost in the backward pass, so projections and attention cost twice as much as
+    forward. The softmax derivative takes five operations per score: shift, product,
+    sum, subtraction and product.
+    """
+    forward = layer_cost(d_model, num_heads, num_kv_heads, length, batch, dtype, band)
+    heads = batch * length * d_model  # the queries and the head outputs have this size
+    return BackwardCost(
+        context_bytes=2 * heads * ITEM_BYTES[dtype]
+        + forward.kv_bytes
+        + forward.score_bytes,
+        projection_flops=2 * forward.projection_flops,
+        attention_flops=2 * forward.attention_flops,
+        softmax_flops=forward.softmax_flops,
+    )
+
+
+@dataclass(frozen=True)
 class DecodingCost:
     """Theoretical cost of generating token number ``position`` with a KV cache.
 
