@@ -1,6 +1,7 @@
 """Reference NumPy implementation of attention mechanisms."""
 
 from attention.blockwise import BlockwiseAttention, BlockwiseResult, blockwise_attention
+from attention.cache import KVCache
 from attention.cross_attention import CrossAttention
 from attention.functional import (
     AttentionResult,
@@ -28,6 +29,7 @@ from attention.online_softmax import (
 )
 from attention.projections import LinearProjection, QKVProjection
 from attention.self_attention import SelfAttention
+from attention.sliding_cache import SlidingKVCache
 from attention.sliding_window import (
     SlidingWindowAttention,
     band_to_dense,
@@ -44,12 +46,14 @@ __all__ = [
     "BlockwiseResult",
     "CrossAttention",
     "GroupedQueryAttention",
+    "KVCache",
     "LinearProjection",
     "MultiHeadAttention",
     "MultiQueryAttention",
     "OnlineSoftmaxUpdate",
     "QKVProjection",
     "SelfAttention",
+    "SlidingKVCache",
     "SlidingWindowAttention",
     "SoftmaxState",
     "band_to_dense",
