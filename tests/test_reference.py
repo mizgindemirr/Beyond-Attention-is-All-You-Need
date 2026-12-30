@@ -24,11 +24,15 @@ torch = pytest.importorskip("torch")
 
 from attention import (  # noqa: E402
     CrossAttention,
+    GroupedQueryAttention,
     MultiHeadAttention,
+    MultiQueryAttention,
     SelfAttention,
+    SlidingWindowAttention,
     causal_mask,
     padding_mask,
     scaled_dot_product_attention,
+    sliding_window_mask,
     softmax,
 )
 
@@ -222,3 +226,75 @@ def test_multi_head_cross_attention(dtype):
     result = layer(x, source)
     assert_close("multi-head cross-attention", result.output, output)
     assert_close("multi-head cross-attention weights", result.weights, weights)
+
+
+def torch_shared_kv(layer, num_kv_heads, x, source, mask):
+    """Evaluate a shared-KV layer with PyTorch, which repeats the KV heads itself."""
+
+    def heads(projection, a, count):
+        y = torch.nn.functional.linear(
+            torch.from_numpy(a),
+            torch.from_numpy(projection.weight).T,
+            torch.from_numpy(projection.bias),
+        )
+        return y.unflatten(-1, (count, -1)).transpose(-2, -3)
+
+    try:
+        output = torch.nn.functional.scaled_dot_product_attention(
+            heads(layer.query, x, layer.num_heads),
+            heads(layer.key, source, num_kv_heads),
+            heads(layer.value, source, num_kv_heads),
+            attn_mask=torch.from_numpy(mask),
+            enable_gqa=True,
+        )
+    except TypeError:
+        pytest.skip("this PyTorch version has no enable_gqa argument")
+    return torch.nn.functional.linear(
+        output.transpose(-2, -3).flatten(-2),
+        torch.from_numpy(layer.output.weight).T,
+        torch.from_numpy(layer.output.bias),
+    )
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("num_kv_heads", [1, 2, 4, 8])
+@pytest.mark.parametrize("cross", [False, True])
+def test_shared_kv_layers(dtype, num_kv_heads, cross):
+    rng = np.random.default_rng(12)
+    layer = GroupedQueryAttention.initialize(
+        32, 8, num_kv_heads, rng, causal=not cross, bias=True, dtype=dtype
+    )
+    x, source = random_arrays(13, dtype, (3, 10, 32), (3, 13, 32))
+    valid = padding_mask([10, 6, 1], max_length=13 if cross else 10)
+    mask = valid[:, np.newaxis, np.newaxis, :]
+    if not cross:
+        source, mask = x, mask & causal_mask(10)
+    reference = torch_shared_kv(layer, num_kv_heads, x, source, mask)
+    arguments = (x, source) if cross else (x,)
+    label = f"grouped-query attention(g={num_kv_heads}, cross={cross})"
+    assert_close(label, layer(*arguments, key_padding_mask=valid).output, reference)
+    if num_kv_heads == 1:
+        multi_query = MultiQueryAttention(
+            layer.query, layer.key, layer.value, layer.output, 8, layer.causal
+        )
+        actual = multi_query(*arguments, key_padding_mask=valid).output
+        assert_close(f"multi-query attention(cross={cross})", actual, reference)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("causal", [True, False])
+def test_sliding_window(dtype, causal):
+    rng = np.random.default_rng(14)
+    attention = MultiHeadAttention.initialize(32, 4, rng, causal=causal, bias=True, dtype=dtype)
+    (x,) = random_arrays(15, dtype, (3, 40, 32))
+    valid = padding_mask([40, 21, 5])
+    allowed = sliding_window_mask(40, 8, causal=causal) & valid[:, np.newaxis, :]
+    some = allowed.any(axis=-1)  # PyTorch does not define empty rows as zero
+    tx = torch.from_numpy(x)
+    with torch.no_grad():
+        reference, _ = torch_multi_head(attention)(
+            tx, tx, tx, attn_mask=torch.from_numpy(np.repeat(~allowed, 4, axis=0))
+        )
+    actual = SlidingWindowAttention(attention, 8)(x, key_padding_mask=valid).output
+    label = f"local sliding window(causal={causal})"
+    assert_close(label, actual[some], reference[torch.from_numpy(some)])

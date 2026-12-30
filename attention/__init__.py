@@ -19,6 +19,13 @@ from attention.multi_head import MultiHeadAttention
 from attention.multi_query import MultiQueryAttention
 from attention.projections import LinearProjection, QKVProjection
 from attention.self_attention import SelfAttention
+from attention.sliding_window import (
+    SlidingWindowAttention,
+    band_to_dense,
+    sliding_window_attention,
+    sliding_window_attention_dense,
+    sliding_window_mask,
+)
 
 __version__ = "0.1.0"
 
@@ -31,6 +38,8 @@ __all__ = [
     "MultiQueryAttention",
     "QKVProjection",
     "SelfAttention",
+    "SlidingWindowAttention",
+    "band_to_dense",
     "causal_mask",
     "combine_masks",
     "dot_product_scores",
@@ -39,5 +48,8 @@ __all__ = [
     "kv_head_assignment",
     "padding_mask",
     "scaled_dot_product_attention",
+    "sliding_window_attention",
+    "sliding_window_attention_dense",
+    "sliding_window_mask",
     "softmax",
 ]
