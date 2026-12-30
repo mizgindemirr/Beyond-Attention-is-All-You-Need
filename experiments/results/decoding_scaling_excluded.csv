@@ -1,0 +1,2 @@
+method,context,theory_bytes,budget_bytes,reason
+full prefix,16384,11072962560,8589934592,score matrix exceeds the memory budget

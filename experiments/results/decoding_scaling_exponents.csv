@@ -1,0 +1,6 @@
+method,points,exponent_step_median_s,exponent_peak_bytes,exponent_theory_operations
+cached,5,0.7838755883,0.7945446599,0.8725189665
+"cached, blockwise",5,0.9434088203,0.07585104287,0.8725189665
+last query,5,1.051136718,0.9993923496,0.9996844349
+full prefix,4,1.983709134,1.971440896,1.840534491
+"full prefix, blockwise",5,1.829167225,0.9840195225,1.743944515

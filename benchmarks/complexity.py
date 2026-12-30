@@ -138,10 +138,7 @@ def backward_cost(
 
 @dataclass(frozen=True)
 class DecodingCost:
-    """Theoretical cost of generating token number ``position`` with a KV cache.
-
-    The package has no KV cache. These numbers describe what one *would* cost.
-    """
+    """Theoretical cost of one decoding step of :class:`attention.CachedAttention`."""
 
     cache_bytes: int
     cache_bytes_read: int
@@ -173,6 +170,46 @@ def decoding_cost(
         cache_bytes_read=cache,
         flops=2 * batch * parameters + (4 * d_head + SOFTMAX_OPERATIONS) * scores,
     )
+
+
+def uncached_step_flops(
+    d_model: int,
+    num_heads: int,
+    num_kv_heads: int,
+    position: int,
+    batch: int = 1,
+    *,
+    last_query_only: bool = False,
+) -> int:
+    """Return the operations for the newest of ``position`` tokens without a cache.
+
+    By default the whole layer is evaluated on the prefix and all outputs except the last one are
+    discarded. With ``last_query_only`` just one query is evaluated, but the keys and values of the
+    whole prefix are still projected again.
+    """
+    if not last_query_only:
+        return layer_cost(d_model, num_heads, num_kv_heads, position, batch).flops
+    kv_width = num_kv_heads * (d_model // num_heads)
+    repeated = 2 * batch * (position - 1) * 2 * d_model * kv_width
+    return decoding_cost(d_model, num_heads, num_kv_heads, position, batch).flops + repeated
+
+
+def kv_cache_bytes(
+    length: int,
+    num_kv_heads: int,
+    d_k: int,
+    d_v: int,
+    *,
+    batch: int = 1,
+    dtype: str = "float32",
+    layers: int = 1,
+) -> int:
+    """Return ``layers * B * length * g * (d_k + d_v) * bytes``.
+
+    ``length`` is the number of stored tokens for the logical size and the capacity for the
+    allocated size. A sliding window stores ``min(length, w)`` tokens and allocates ``w``.
+    """
+    return layers * batch * length * num_kv_heads * (d_k + d_v) * ITEM_BYTES[dtype]
 
 
 def window_pairs(length: int, left: int, right: int) -> int:

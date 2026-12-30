@@ -1,0 +1,2 @@
+cpu,logical_cpus,os,python,numpy,blas,blas_threads_requested,blas_threads_active,read_bandwidth_gb_per_s
+AMD Ryzen 9 7900 12-Core Processor,24,Windows-11-10.0.26300-SP0,3.12.10,2.5.4,scipy-openblas 0.3.34.106.0,1,1,52.96465272
